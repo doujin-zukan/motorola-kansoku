@@ -151,4 +151,168 @@ export const MODEL_SPECS = {
     felica: true,
   },
   "moto g100": { fiveG: true },
+  "moto e32s": {
+    battery: 5000,
+    weight: "185g",
+  },
+  "moto e6s": {
+    battery: 3000,
+    weight: "160g",
+  },
+  "moto e7": {
+    battery: 4000,
+    weight: "180g",
+  },
+  "moto e7 power": {
+    battery: 5000,
+    weight: "200g",
+  },
+  "moto g pro": {
+    battery: 4000,
+    weight: "192g",
+  },
+  "moto g05": {
+    battery: 5200,
+    weight: "188.8g",
+  },
+  "moto g06": {
+    battery: 5200,
+    weight: "194g",
+  },
+  "moto g10": {
+    battery: 5000,
+    weight: "200g",
+  },
+  "moto g30": {
+    battery: 5000,
+    weight: "200g",
+  },
+  "moto g13": {
+    battery: 5000,
+    weight: "183.5g",
+  },
+  "moto g24": {
+    battery: 5000,
+    weight: "181g",
+  },
+  "moto g31": {
+    battery: 5000,
+    weight: "181g",
+  },
+  "moto g32": {
+    battery: 5000,
+    weight: "184g",
+  },
+  "moto g37j": {
+    battery: 5200,
+    weight: "194g",
+  },
+  "moto g50 5g": {
+    battery: 5000,
+    weight: "206g",
+  },
+  "moto g52j 5g special": {
+    battery: 5000,
+    weight: "206g",
+  },
+  "moto g53y 5g": {
+    battery: 5000,
+    weight: "183g",
+  },
+  "moto g7": {
+    battery: 3000,
+    weight: "172g",
+  },
+  "moto g7 plus": {
+    battery: 3000,
+    weight: "176g",
+  },
+  "moto g7 power": {
+    battery: 5000,
+    weight: "193g",
+  },
+  "moto g8": {
+    battery: 4000,
+    weight: "188.3g",
+  },
+  "moto g8 plus": {
+    battery: 4000,
+    weight: "188g",
+  },
+  "moto g8 power": {
+    battery: 5000,
+    weight: "197g",
+  },
+  "moto g8 power lite": {
+    battery: 5000,
+    weight: "200g",
+  },
+  "moto g9 play": {
+    battery: 5000,
+    weight: "200g",
+  },
+  "moto z3 play": {
+    battery: 3000,
+    weight: "156g",
+  },
+  "motorola edge 30 pro": {
+    battery: 4800,
+    weight: "196g",
+  },
+  "motorola edge 40 neo": {
+    battery: 5000,
+    weight: "170g",
+  },
+  "motorola edge 50s pro": {
+    battery: 4500,
+    weight: "186g",
+  },
+  "motorola edge 60": {
+    battery: 5200,
+    weight: "179g",
+  },
+  "motorola edge 60s pro": {
+    battery: 5000,
+    weight: "184g",
+  },
+  "motorola edge 70 fusion": {
+    battery: 7000,
+    weight: "193g",
+  },
+  "motorola edge20": {
+    battery: 4000,
+    weight: "163g",
+  },
+  "motorola edge20 fusion": {
+    battery: 5000,
+    weight: "185g",
+  },
+  "motorola razr 40s": {
+    battery: 4200,
+    weight: "189g",
+  },
+  "motorola razr 50d": {
+    battery: 4000,
+    weight: "187g",
+  },
+  "motorola razr 50s": {
+    battery: 4200,
+    weight: "188g",
+  },
+  "motorola razr 60d": {
+    battery: 4500,
+    weight: "190g",
+  },
+  "motorola razr 60s": {
+    battery: 4500,
+    weight: "190g",
+  },
+  "motorola razr fold": {
+    battery: 6000,
+    weight: "243g",
+  },
+  "razr 5g": {
+    battery: 2800,
+    weight: "192g",
+  },
 };
