@@ -402,6 +402,9 @@ header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0
 .site-title{font-weight:700;font-size:17px}
 .site-title a{color:var(--ink)}
 .site-title .accent{color:var(--accent)}
+.hero{max-width:1600px;margin:0 auto;line-height:0}
+.hero img{width:100%;height:auto;display:block}
+.site-title{display:none}
 nav.main{display:flex;flex-wrap:wrap;gap:2px 4px;align-items:center}
 nav.main a{color:var(--ink);padding:4px 8px;border-radius:6px;font-size:14px}
 nav.main a.active{background:var(--accent);color:#fff}
@@ -529,7 +532,7 @@ function layout({ title, desc, path: p, body, active = "" }) {
 <meta name="theme-color" content="#1d6fb8">
 ${ADSENSE_CODE ? ADSENSE_CODE + "\n" : ""}</head>
 <body>
-<header><div class="header-inner">
+<header><div class="hero"><a href="/"><img src="/assets/header.webp" alt="${SITE}"></a></div><div class="header-inner">
 <div class="site-title"><a href="/">モトローラ<span class="accent">買取＆販売価格</span>観測所</a></div>
 <button class="menu-btn" id="menu-btn" type="button" aria-label="メニューを開く" aria-expanded="false" aria-controls="main-nav">☰</button>
 <nav class="main" id="main-nav">${nav.main}</nav>
@@ -1219,6 +1222,15 @@ fs.mkdirSync(path.join(DIST, "assets"), { recursive: true });
 writePage("assets/app.js", APP_JS);
 // サイトアイコン（assets/icon/*.b64 があれば dist ルートへ配置する。
 // アイコン未作成の間はスキップする）
+// ヘッダーバナー（やらおん式のキャラ絵ヘッダー、2026-12-09 社長指示）を
+// dist/assets/header.webp へ配置する。
+const HEADER_B64 = path.join(BASE, "assets", "header.webp.b64");
+if (fs.existsSync(HEADER_B64)) {
+  const dst = path.join(DIST, "assets");
+  fs.mkdirSync(dst, { recursive: true });
+  fs.writeFileSync(path.join(dst, "header.webp"),
+    Buffer.from(fs.readFileSync(HEADER_B64, "utf8").replace(/\s+/g, ""), "base64"));
+}
 const ICON_SRC = path.join(BASE, "assets", "icon");
 if (fs.existsSync(ICON_SRC)) {
   for (const fn of fs.readdirSync(ICON_SRC)) {
