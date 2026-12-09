@@ -1,0 +1,154 @@
+// モトローラ観測所：機種スペック・発売時価格の対応表
+// キーは generate_site.mjs の modelKey()（collect.py の model_key と同一）で
+// 引く機種名。ここに無い項目は生成器が商品名からの抽出（チップ・画面・
+// RAM/ストレージ）で補い、それも無い項目は空欄にする（ラベル自体を
+// 出さない）。推測値は入れない。
+//
+// launchPrice = メーカー公式ストア等の発売時公表価格（税込・SIMフリー版）。
+// 買取率の分母に使うため、裏取りできた機種だけを入れる。
+// 出典メモ：
+// - moto g64 5G ¥34,800 / moto g66j 5G ¥34,800：発売時公式ストア価格
+//   （複数メディア・比較記事で一致を確認）
+// - motorola razr 60 ¥99,800：量販店の発売時価格（12GB/512GB）
+// - motorola razr 60 ultra ¥199,800：メーカー希望小売価格（発売報道）
+// スペックのうち g66j は motorola.co.jp 公式製品ページの仕様ブロックで確認。
+// razr 60 ultra の 4,700mAh / IP48 / FeliCa は発売報道・量販店仕様で確認。
+export const MODEL_SPECS = {
+  "moto g64 5g": {
+    launchPrice: 34800,
+    display: "6.5インチ FHD+（120Hz）",
+    chip: "MediaTek Dimensity 7025",
+    camera: "5,000万画素（OIS）＋200万画素",
+    battery: 5000,
+    weight: "192g",
+    ip: "IP52",
+    felica: true,
+  },
+  "moto g64y 5g": {
+    // ワイモバイル版。本体仕様は moto g64 5G と同一。価格はキャリア価格のため出さない
+    display: "6.5インチ FHD+（120Hz）",
+    chip: "MediaTek Dimensity 7025",
+    camera: "5,000万画素（OIS）＋200万画素",
+    battery: 5000,
+    weight: "192g",
+    ip: "IP52",
+    felica: true,
+  },
+  "moto g66j 5g": {
+    launchPrice: 34800,
+    display: "6.7インチ FHD+ LCD（120Hz）",
+    chip: "MediaTek Dimensity 7060",
+    camera: "5,000万画素",
+    battery: 5200,
+    weight: "約200g",
+    ip: "IP68 / IP69",
+    felica: true,
+  },
+  "moto g66y 5g": {
+    // ワイモバイル版。本体仕様は moto g66j 5G と同一。価格はキャリア価格のため出さない
+    display: "6.7インチ FHD+ LCD（120Hz）",
+    chip: "MediaTek Dimensity 7060",
+    camera: "5,000万画素",
+    battery: 5200,
+    weight: "約200g",
+    ip: "IP68 / IP69",
+    felica: true,
+  },
+  "moto g53j": {
+    display: "6.5インチ HD+（120Hz）",
+    chip: "Snapdragon 480+",
+    camera: "5,000万画素＋200万画素",
+    battery: 5000,
+    ip: "IP52",
+    felica: true,
+  },
+  "moto g52j 5g": {
+    display: "6.8インチ FHD+（120Hz）",
+    chip: "Snapdragon 695 5G",
+    camera: "5,000万画素＋800万画素＋200万画素",
+    battery: 5000,
+    ip: "IP52",
+    felica: true,
+  },
+  "moto g52j ii": {
+    display: "6.8インチ FHD+（120Hz）",
+    chip: "Snapdragon 695 5G",
+    camera: "5,000万画素＋800万画素＋200万画素",
+    battery: 5000,
+    ip: "IP52",
+    felica: true,
+  },
+  "motorola razr 60": {
+    launchPrice: 99800,
+    display: "6.9インチ（メイン）／3.6インチ（アウト）",
+    chip: "MediaTek Dimensity 7400X",
+    camera: "5,000万画素＋1,300万画素",
+    battery: 4500,
+    ip: "IP48",
+    felica: true,
+  },
+  "motorola razr 60 ultra": {
+    launchPrice: 199800,
+    display: "7.0インチ（メイン）／4.0インチ（アウト）",
+    chip: "Snapdragon 8 Elite",
+    camera: "5,000万画素＋5,000万画素",
+    battery: 4700,
+    ip: "IP48",
+    felica: true,
+  },
+  "motorola razr 50": {
+    display: "6.9インチ（メイン）／3.6インチ（アウト）",
+    chip: "MediaTek Dimensity 7300X",
+    camera: "5,000万画素＋1,300万画素",
+    battery: 4200,
+    ip: "IPX8",
+    felica: true,
+  },
+  "motorola razr 50 ultra": {
+    display: "6.9インチ（メイン）／4.0インチ（アウト）",
+    chip: "Snapdragon 8s Gen 3",
+    camera: "5,000万画素＋5,000万画素",
+    battery: 4000,
+    ip: "IPX8",
+    felica: true,
+  },
+  "motorola razr 40": {
+    display: "6.9インチ（メイン）／1.5インチ（アウト）",
+    chip: "Snapdragon 7 Gen 1",
+    camera: "6,400万画素＋1,300万画素",
+    battery: 4200,
+    felica: true,
+  },
+  "motorola razr 40 ultra": {
+    display: "6.9インチ（メイン）／3.6インチ（アウト）",
+    chip: "Snapdragon 8+ Gen 1",
+    camera: "1,200万画素＋1,300万画素",
+    battery: 3800,
+    felica: true,
+  },
+  "motorola edge 50 pro": {
+    display: "6.7インチ（144Hz）",
+    chip: "Snapdragon 7 Gen 3",
+    camera: "5,000万画素＋1,300万画素＋1,000万画素",
+    battery: 4500,
+    ip: "IP68",
+    felica: true,
+  },
+  "motorola edge 60 pro": {
+    display: "6.7インチ（120Hz）",
+    chip: "MediaTek Dimensity 8350",
+    camera: "5,000万画素＋5,000万画素＋1,000万画素",
+    battery: 6000,
+    ip: "IP68 / IP69",
+    felica: true,
+  },
+  "motorola edge 40": {
+    display: "6.55インチ（144Hz）",
+    chip: "MediaTek Dimensity 8020",
+    camera: "5,000万画素＋1,300万画素",
+    battery: 4400,
+    ip: "IP68",
+    felica: true,
+  },
+  "moto g100": { fiveG: true },
+};

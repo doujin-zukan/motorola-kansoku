@@ -1,0 +1,1180 @@
+// モトローラ買取＆販売価格観測所 静的生成器
+// 構成は applesama.com の TTP 仕様（ttp-applesama.md）に準拠し、
+// 実装の流儀は既存トレカ観測所（シャドバ等）と同型の自前実装。
+// 文言・デザインは自作。
+// 入力: data/kansoku.db / data/release_dates.json
+// 出力: site-build/dist/
+import { DatabaseSync} from "node:sqlite";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath} from "node:url";
+import { createHash} from "node:crypto";
+import { MODEL_SPECS} from "./model_specs.mjs";
+
+const BASE = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const DIST = path.join(BASE, "site-build", "dist");
+const SITE = "モトローラ買取＆販売価格観測所";
+const ORIGIN = "https://motorola.kurousagi-investor.com";
+
+// AdSense差し込み口: 既定値は無効。環境変数 ADSENSE_CODE（head内）/
+// ADSENSE_SLOT_HTML（main冒頭）で上書き可能。"none" で無効化できる。
+function adsenseEnv(name, fallback) {
+const v = process.env[name];
+if (v === "none") return "";
+return v || fallback;
+}
+const ADSENSE_CODE = adsenseEnv("ADSENSE_CODE", "");
+const ADSENSE_SLOT_HTML = adsenseEnv("ADSENSE_SLOT_HTML", "");
+
+// ---------- 買取業者 ----------
+// prices.source は {key}=新品/未開封/未使用の上限、{key}_used=中古の上限。
+const SHOPS = [
+{ key: "keitaispace", name: "携帯空間", url: "https://www.keitaispace.co.jp/"},
+{ key: "guestmobile", name: "ゲストモバイル", url: "https://guestmobile.jp/"},
+{ key: "twinkle", name: "トゥインクルモバイル", url: "https://twinkle-mobile.com/"},
+{ key: "mobileone", name: "ドラゴンモバイル", url: "https://mobileone.co.jp/"},
+{ key: "linxas", name: "リンクサス買取", url: "https://linx-as.co.jp/"},
+{ key: "rakuen", name: "買取楽園", url: "https://www.keitairakuen.com/"},
+{ key: "rudeya", name: "買取ルデヤ", url: "https://kaitori-rudeya.com/"},
+];
+const SHOP_BY_KEY = new Map(SHOPS.map((s) => [s.key, s]));
+const CONDS = [
+{ key: "new", label: "新品・未開封・未使用"},
+{ key: "used", label: "中古"},
+];
+
+// ---------- データ読み込み ----------
+const db = new DatabaseSync(path.join(BASE, "data", "kansoku.db"),
+{ readOnly: true});
+const cards = db.prepare("SELECT * FROM cards ORDER BY code").all();
+const priceRows = db.prepare(
+"SELECT * FROM prices ORDER BY code, source, date").all();
+const furimaRows = db.prepare(
+"SELECT * FROM furima_stats ORDER BY code, date").all();
+const runs = db.prepare("SELECT * FROM runs ORDER BY date").all();
+const RELEASE = JSON.parse(fs.readFileSync(
+path.join(BASE, "data", "release_dates.json"), "utf8"));
+
+const today = new Date(Date.now() + 9 * 3600 * 1000)
+.toISOString().slice(0, 10);
+const firstDate = runs.length? runs[0].date: today;
+const latestDataDate = priceRows.length
+? priceRows.reduce((a, p) => (p.date > a? p.date: a), ""): today;
+
+// ---------- 汎用ヘルパー ----------
+function esc(s) {
+return String(s?? "").replace(/[&<>\"']/g,
+(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;",
+"'": "&#39;"}[c]));
+}
+function yen(n) {
+return n == null? "—": "¥" + n.toLocaleString("ja-JP");
+}
+function daysBetween(a, b) {
+return Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+}
+function addDays(date, n) {
+const d = new Date(Date.parse(date) + n * 86400000);
+return d.toISOString().slice(0, 10);
+}
+function dateRange(a, b) {
+const out = [];
+for (let d = a; d <= b; d = addDays(d, 1)) out.push(d);
+return out;
+}
+function median(nums) {
+if (!nums.length) return null;
+const s = [...nums].sort((a, b) => a - b);
+const m = Math.floor(s.length / 2);
+return s.length % 2? s[m]: Math.round((s[m - 1] + s[m]) / 2);
+}
+
+// ---------- 機種の同定（collect.py の model_key / series_of の移植） ----------
+const MODEL_PATTERNS = [
+/motorola\s+edge\s?\d+s\s+pro/,
+/motorola\s+edge\s?\d+\s*(?:neo|pro|fusion|ultra)?/,
+/motorola\s+razr\s+\d+\s+ultra/,
+/motorola\s+razr\s+\d+[a-z]\b/,
+/motorola\s+razr\s+\d+s\b/,
+/motorola\s+razr\s+\d+/,
+/motorola\s+razr\s+fold/,
+/razr\s+5g/,
+/moto\s+g\d{3}[a-z]?/,
+/moto\s+g\d{2}[a-z]?\s+ii/,
+/moto\s+g\d{2}[a-z]?\s*(?:5g)?\s*(?:special)?/,
+/moto\s+g\d{2}[a-z]?\s*(?:5g)?/,
+/moto\s+g\d\s*(?:power lite|plus|power|pro|play|lite)?/,
+/moto\s+g\s+pro/,
+/moto\s+e\d+[a-z]?\s*(?:power)?/,
+/moto\s+z\d+\s*play/,
+];
+function modelKey(name) {
+let s = String(name || "").replace(/^]+】\s*/, "");
+s = s.replace(/^(MOSA\w+|DOMO\w+)\s+/, "");
+const low = s.toLowerCase().replace("razer", "razr");
+for (const pat of MODEL_PATTERNS) {
+const mm = low.match(pat);
+if (mm) {
+let key = mm[0].replace(/\s+/g, " ").trim();
+if (key === "motorola razr 5g") key = "razr 5g";
+return key;
+}
+}
+return low.split(" ")[0].replace(/\s+/g, " ").trim();
+}
+function seriesOf(key) {
+if (key.includes("razr")) return ["razr", "motorola razr"];
+if (key.includes("edge")) return ["edge", "motorola edge"];
+if (/moto\s*g/.test(key)) return ["g", "moto g"];
+if (/moto\s*e/.test(key)) return ["e", "moto e"];
+if (/moto\s*z/.test(key)) return ["z", "moto z"];
+return ["other", "motorola"];
+}
+function modelSlug(key) {
+return key.replace(/\s+/g, "-");
+}
+function modelDisplay(key) {
+// 表示名: "5g"→"5G"、"ii"→"II" に整える
+return key.replace(/5g\b/g, "5G").replace(/\bii\b/g, "II");
+}
+// 商品名から抽出できるスペック（チップ・画面・RAM/ストレージ）
+function extractFromName(name) {
+const s = String(name || "");
+let chip = "";
+const ci = s.search(/(?:Qualcomm\s+)?Snapdragon|MediaTek\s+(?:Dimensity|Helio)/);
+if (ci >= 0) {
+chip = s.slice(ci)
+.split(/Mobile Platform|メモリ|インチ|型|\s{2,}/)[0]
+.replace(/^Qualcomm\s+/, "").trim();
+}
+const disp = s.match(/(\d+\.\d+)インチ/);
+const ram = s.match(/メモリ\/ストレージ：(\d+)GB\/(\d+)(GB|TB)/);
+return {
+chip,
+displayInch: disp? disp[1]: "",
+ramGb: ram? parseInt(ram[1], 10): null,
+storage: ram? ram[2] + ram[3]: "",
+};
+}
+function storageOf(card) {
+if (card.variant) return card.variant;
+return extractFromName(card.name).storage || "";
+}
+function storageSlug(storage) {
+if (!storage) return "default";
+const m = /^(\d+)(GB|TB)$/.exec(storage);
+if (!m) return storage.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+return m[2] === "TB"? `${parseInt(m[1], 10) * 1024}gb`: `${m[1]}gb`;
+}
+function storageSortKey(storage) {
+if (!storage) return -1;
+const m = /^(\d+)(GB|TB)$/.exec(storage);
+if (!m) return 0;
+return m[2] === "TB"? parseInt(m[1], 10) * 1024: parseInt(m[1], 10);
+}
+// 色・バリエーション名（商品名から機種名とスペック類を除いた残り）を
+// JANページの見出し補助に使う。取れない場合は型番/JANで代替する。
+function colorOf(card) {
+let s = String(card.name || "").replace(/^]+】\s*/, "");
+const key = modelKey(card.name);
+const ki = s.toLowerCase().indexOf(key);
+if (ki >= 0) s = s.slice(ki + key.length);
+s = s.split(/Snapdragon|MediaTek|Qualcomm/)[0]
+.replace(/\s{2,}.*$/, "").trim();
+return s;
+}
+
+// ---------- 価格履歴の束ね ----------
+// jan: { card, modelKey, hist: Map source->[{date,price}], furima: 最新の統計 }
+const jans = new Map();
+for (const c of cards) {
+  jans.set(c.code, {
+    card: c,
+    modelKey: modelKey(c.name),
+    storage: storageOf(c),
+    hist: new Map(),
+    furima: null,
+  });
+}
+for (const p of priceRows) {
+  const j = jans.get(p.code);
+  if (!j || p.source === "furima") continue;
+  if (!j.hist.has(p.source)) j.hist.set(p.source, []);
+  j.hist.get(p.source).push(p);
+}
+for (const f of furimaRows) {
+  const j = jans.get(f.code);
+  if (j) j.furima = f; // 日付順に読んでいるので最後が最新
+}
+
+// 業者×状態の最新行（鮮度は呼び出し側で判定）
+function shopHist(jan, shopKey, cond) {
+  return jan.hist.get(cond === "used" ? shopKey + "_used" : shopKey) || [];
+}
+function latestAtOrBefore(hist, date) {
+  let out = null;
+  for (const r of hist) {
+    if (r.date <= date && r.price != null) out = r;
+  }
+  return out;
+}
+const FRESH_DAYS = 7;
+// ある日付時点の「グループ最高値」。対象は その日以前の各業者の最新価格で、
+// かつ その日から7日以内の取得分だけ（TTP仕様の鮮度定義）。
+// jansInGroup: JANオブジェクトの配列。戻り値 {price, shopKey, shopCount, date}
+function groupMaxAt(janList, cond, date) {
+  let best = null;
+  let count = 0;
+  for (const shop of SHOPS) {
+    let shopBest = null;
+    for (const j of janList) {
+      const r = latestAtOrBefore(shopHist(j, shop.key, cond), date);
+      if (r && daysBetween(r.date, date) <= FRESH_DAYS) {
+        if (!shopBest || r.price > shopBest.price) shopBest = r;
+      }
+    }
+    if (shopBest) {
+      count++;
+      if (!best || shopBest.price > best.price) {
+        best = { price: shopBest.price, shopKey: shop.key,
+                 date: shopBest.date };
+      }
+    }
+  }
+  return best ? { ...best, shopCount: count } : null;
+}
+// 業者ごとのグループ価格（ランキング表用）。{shopKey, price, date}
+function groupShopPrices(janList, cond, date) {
+  const out = [];
+  for (const shop of SHOPS) {
+    let shopBest = null;
+    for (const j of janList) {
+      const r = latestAtOrBefore(shopHist(j, shop.key, cond), date);
+      if (r && daysBetween(r.date, date) <= FRESH_DAYS) {
+        if (!shopBest || r.price > shopBest.price) shopBest = r;
+      }
+    }
+    if (shopBest) out.push({ shopKey: shop.key, ...shopBest });
+  }
+  return out.sort((a, b) => b.price - a.price);
+}
+// JAN単体の業者価格（JANページ用）
+function janShopPrices(jan, cond, date) {
+  const out = [];
+  for (const shop of SHOPS) {
+    const r = latestAtOrBefore(shopHist(jan, shop.key, cond), date);
+    if (r) out.push({ shopKey: shop.key, price: r.price, date: r.date,
+                       fresh: daysBetween(r.date, date) <= FRESH_DAYS });
+  }
+  return out.sort((a, b) => b.price - a.price);
+}
+// 前回取得日（latestDataDate より前の直近の記録日）
+const allDates = [...new Set(priceRows.map((p) => p.date))].sort();
+const prevDataDate = allDates.length >= 2
+  ? allDates[allDates.length - 2] : null;
+// グループの現在値＋前日比（定義は前回取得時との差。TTP仕様）
+function groupNow(janList, cond) {
+  const now = groupMaxAt(janList, cond, latestDataDate);
+  if (!now) return null;
+  let diff = null;
+  if (prevDataDate) {
+    const prev = groupMaxAt(janList, cond, prevDataDate);
+    if (prev) diff = now.price - prev.price;
+  }
+  return { ...now, diff };
+}
+// 日次系列（その日以前の最新価格による最高値）。推移表示用
+function groupDailySeries(janList, cond) {
+  return dateRange(firstDate, latestDataDate).map((d) => ({
+    date: d,
+    max: groupMaxAt(janList, cond, d),
+  }));
+}
+// グループのフリマ相場（JAN中央値の中央値、出品数は合計）
+function groupFurima(janList) {
+  const withF = janList.filter((j) => j.furima);
+  if (!withF.length) return null;
+  return {
+    median: median(withF.map((j) => j.furima.median)),
+    mean: Math.round(withF.reduce((a, j) => a + (j.furima.mean || 0), 0)
+      / withF.length),
+    count: withF.reduce((a, j) => a + j.furima.count, 0),
+    date: withF.reduce((a, j) => (j.furima.date > a ? j.furima.date : a), ""),
+  };
+}
+
+// ---------- 機種・容量グループ ----------
+const models = new Map(); // modelKey -> model
+for (const j of jans.values()) {
+  const key = j.modelKey;
+  if (!models.has(key)) {
+    const [series, seriesName] = seriesOf(key);
+    models.set(key, {
+      key, slug: modelSlug(key), name: modelDisplay(key),
+      series, seriesName, jans: [],
+      release: "", // 機種の発売日（JANの最古）
+      spec: MODEL_SPECS[key] || {},
+    });
+  }
+  const m = models.get(key);
+  m.jans.push(j);
+  const rel = RELEASE[j.card.code] || "";
+  if (rel && (!m.release || rel < m.release)) m.release = rel;
+}
+for (const m of models.values()) {
+  // 容量グループ
+  const groups = new Map();
+  for (const j of m.jans) {
+    const gk = j.storage || "";
+    if (!groups.has(gk)) groups.set(gk, { storage: gk, jans: [] });
+    groups.get(gk).jans.push(j);
+  }
+  m.groups = [...groups.values()]
+    .sort((a, b) => storageSortKey(b.storage) - storageSortKey(a.storage));
+  for (const g of m.groups) {
+    g.slug = storageSlug(g.storage);
+    g.now = { new: groupNow(g.jans, "new"), used: groupNow(g.jans, "used") };
+    g.furima = groupFurima(g.jans);
+  }
+  m.now = { new: groupNow(m.jans, "new"), used: groupNow(m.jans, "used") };
+  m.furima = groupFurima(m.jans);
+  // スペック（対応表優先、無ければ商品名から抽出）
+  const ex = extractFromName(m.jans[0].card.name);
+  const ramSet = [...new Set(m.jans.map((j) =>
+    extractFromName(j.card.name).ramGb).filter((v) => v != null))];
+  m.specView = {
+    display: m.spec.display || (ex.displayInch ? `${ex.displayInch}インチ` : ""),
+    chip: m.spec.chip || ex.chip,
+    ram: ramSet.length ? ramSet.map((v) => `${v}GB`).join(" / ") : "",
+    storage: [...new Set(m.jans.map((j) => j.storage).filter(Boolean))]
+      .sort((a, b) => storageSortKey(a) - storageSortKey(b)).join(" / "),
+    camera: m.spec.camera || "",
+    battery: m.spec.battery || null,
+    weight: m.spec.weight || "",
+    ip: m.spec.ip || "",
+    felica: m.spec.felica ?? null,
+    fiveG: m.spec.fiveG ?? (m.series === "razr" || m.series === "edge"
+      || /5g/i.test(m.key) ? true : null),
+    launchPrice: m.spec.launchPrice ?? null,
+  };
+}
+const modelList = [...models.values()].sort((a, b) => {
+  // 新しい機種（発売日が新しい順）を先に、同日内は買取最高値が高い順
+  const ra = a.release || "", rb = b.release || "";
+  if (ra !== rb) return rb.localeCompare(ra);
+  return (b.now.new?.price ?? 0) - (a.now.new?.price ?? 0);
+});
+const SERIES_ORDER = ["razr", "edge", "g", "e", "z", "other"];
+const SERIES_LABEL = {
+  razr: "motorola razr", edge: "motorola edge", g: "moto g",
+  e: "moto e", z: "moto z", other: "motorola",
+};
+function buyRate(model, price) {
+  const lp = model.specView.launchPrice;
+  if (!lp || price == null) return null;
+  return Math.round(price / lp * 1000) / 10;
+}
+
+// ---------- 姉妹サイト（メニュー内のみ。本文には置かない） ----------
+const SISTER_SITES = [
+  { key: "rabuka", name: "ラブカ買取＆販売価格観測所", url: "https://rabuka.kurousagi-investor.com/" },
+  { key: "horoka", name: "ホロカ買取＆販売価格観測所", url: "https://horoka.kurousagi-investor.com/" },
+  { key: "aikatsu", name: "アイカツカード買取＆相場観測所", url: "https://aikatsu.kurousagi-investor.com/" },
+  { key: "shadoba", name: "シャドバ買取＆相場観測所", url: "https://shadoba.kurousagi-investor.com/" },
+  { key: "aipri", name: "アイプリカード買取＆相場観測所", url: "https://aipri.kurousagi-investor.com/" },
+  { key: "honke", name: "黒うさぎの秘密のアトリエ", url: "https://kurousagi-investor.com/" },
+  { key: "poikatsu", name: "ポイ活ラボ", url: "https://poikatsu-lab.blog/" },
+];
+
+// ---------- CSS ----------
+const CSS = `
+:root{--accent:#1d6fb8;--accent-d:#155a94;--ink:#1f2937;--mut:#6b7280;
+--line:#e5e7eb;--bg:#f8fafc;--up:#dc2626;--down:#2563eb;--flat:#6b7280}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;color:var(--ink);background:var(--bg);font-size:15px;line-height:1.6}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.header-inner{max-width:960px;margin:0 auto;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.site-title{font-weight:700;font-size:17px}
+.site-title a{color:var(--ink)}
+.site-title .accent{color:var(--accent)}
+nav.main{display:flex;flex-wrap:wrap;gap:2px 4px;align-items:center}
+nav.main a{color:var(--ink);padding:4px 8px;border-radius:6px;font-size:14px}
+nav.main a.active{background:var(--accent);color:#fff}
+nav.main .nav-sep{flex-basis:100%;border-top:1px solid var(--line);margin:4px 0}
+nav.main .nav-subhead{flex-basis:100%;font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.08em}
+nav.main a.nav-text{font-size:13px;color:var(--accent)}
+main{max-width:960px;margin:0 auto;padding:12px 12px 96px}
+footer .inner{max-width:960px;margin:0 auto;padding:8px 12px 88px;color:var(--mut);font-size:12px}
+nav.bottom-nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:20;padding-bottom:env(safe-area-inset-bottom)}
+nav.bottom-nav a{flex:1;text-align:center;color:var(--ink);font-size:11px;padding:6px 0 8px}
+nav.bottom-nav a .ico{display:block;font-size:17px;line-height:1.2}
+nav.bottom-nav a.active{color:var(--accent);font-weight:700}
+h1{font-size:21px;margin:8px 0 12px}
+h2{font-size:17px;margin:24px 0 8px;border-left:4px solid var(--accent);padding-left:8px}
+h3{font-size:15px;margin:16px 0 6px}
+.crumbs{font-size:12px;color:var(--mut);margin:4px 0 8px}
+.crumbs a{color:var(--mut)}
+.updated{font-size:12px;color:var(--mut)}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
+.model-card{display:flex;gap:12px;align-items:flex-start}
+.model-card img{width:64px;height:64px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px}
+.model-main{flex:1;min-width:0}
+.model-name{font-weight:700;font-size:16px}
+.price-row{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0;border-bottom:1px dashed var(--line)}
+.price-row:last-child{border-bottom:none}
+.price-row b{white-space:nowrap}
+.hero{background:#fff;border:2px solid var(--accent);border-radius:12px;padding:12px 14px;margin:10px 0}
+.hero .cond{font-size:12px;color:var(--mut)}
+.hero .price{font-size:26px;font-weight:800}
+.hero .shop{font-weight:700}
+table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#f1f5f9;white-space:nowrap}
+td.num,th.num{text-align:right;white-space:nowrap}
+.chg{font-weight:700;font-size:12px}
+.chg.up{color:var(--up)}.chg.down{color:var(--down)}.chg.flat{color:var(--flat)}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;background:#fef3c7;color:#92400e}
+.badge.warn{background:#fee2e2;color:#991b1b}
+.chip{display:inline-block;font-size:11px;background:#eef2f7;border-radius:10px;padding:1px 8px;margin:0 4px 4px 0;color:#374151}
+.note{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:13px;margin:10px 0}
+.spark{display:block}
+select{font-size:15px;padding:6px;max-width:100%}
+.spec-win{color:var(--up);font-weight:700}
+.small{font-size:12px;color:var(--mut)}
+.kv{display:flex;gap:8px;flex-wrap:wrap}
+`;
+
+// ---------- レイアウト ----------
+function navHtml(active) {
+  const items = [
+    ["home", "/", "ホーム"],
+    ["models", "/motorola/", "機種一覧"],
+    ["index", "/price-index/", "指数"],
+    ["compare", "/compare/", "2台比較"],
+  ];
+  // 姉妹サイトと案内はメニュー（サイドバー相当）へ集約し、本文には
+  // 置かない（トレカ観測所の現行仕様に合わせる）。既存メニュー項目の
+  // 配置は変えず、追加分は区切り線＋小見出し＋テキスト行で足す。
+  const sisterGroup = `<div class="nav-sep"></div><div class="nav-subhead">姉妹サイト</div>`
+    + SISTER_SITES.map((s) =>
+        `<a class="nav-text" href="${s.url}">${s.name}</a>`).join("");
+  const infoItems = [
+    ["/about/", "このサイトについて"],
+    ["/price-index/about/", "指数の説明"],
+    ["/pr/", "PR表記"],
+    ["/privacy/", "プライバシーポリシー"],
+    ["/contact/", "お問い合わせ"],
+  ];
+  const infoGroup = `<div class="nav-sep"></div>`
+    + infoItems.map(([href, label]) =>
+        `<a class="nav-text" href="${href}">${label}</a>`).join("");
+  const main = items.map(([k, href, label]) =>
+    `<a href="${href}"${k === active ? ' class="active"' : ""}>${label}</a>`
+  ).join("") + sisterGroup + infoGroup;
+  const icons = { home: "⌂", models: "▦", index: "↗", compare: "⇄" };
+  const bottom = items.map(([k, href, label]) =>
+    `<a href="${href}"${k === active ? ' class="active"' : ""}><span class="ico">${icons[k]}</span>${label}</a>`
+  ).join("");
+  return { main, bottom };
+}
+
+const ASSET_DAY = today.replaceAll("-", "");
+const assetVer = (s) =>
+  ASSET_DAY + "-" + createHash("sha256").update(s).digest("hex").slice(0, 8);
+const APP_JS = `// モトローラ観測所 共通スクリプト（現在は予約）\n`;
+const CSS_V = assetVer(CSS);
+const APP_V = assetVer(APP_JS);
+
+function layout({ title, desc, path: p, body, active = "" }) {
+  const fullTitle = title ? `${title} | ${SITE}` : SITE;
+  const nav = navHtml(active);
+  return `<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(fullTitle)}</title>
+<meta name="description" content="${esc(desc)}">
+<link rel="canonical" href="${ORIGIN}${p}">
+<meta property="og:title" content="${esc(fullTitle)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="${esc(SITE)}">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"${esc(SITE)}","url":"${ORIGIN}/"}</script>
+<link rel="stylesheet" href="/style.css?v=${CSS_V}">
+<meta name="theme-color" content="#1d6fb8">
+${ADSENSE_CODE ? ADSENSE_CODE + "\n" : ""}</head>
+<body>
+<header><div class="header-inner">
+<div class="site-title"><a href="/">モトローラ<span class="accent">買取＆販売</span>観測所</a></div>
+<nav class="main">${nav.main}</nav>
+</div></header>
+<main>
+${ADSENSE_SLOT_HTML ? `<div class="ad-slot">${ADSENSE_SLOT_HTML}</div>\n` : ""}${body}
+</main>
+<footer><div class="inner">
+</div></footer>
+<nav class="bottom-nav">${nav.bottom}</nav>
+<script src="/assets/app.js?v=${APP_V}"></script>
+</body>
+</html>`;
+}
+
+// ---------- 表示ヘルパー ----------
+function diffBadge(diff) {
+  if (diff == null) return "";
+  if (diff === 0) return ` <span class="chg flat">変動なし</span>`;
+  const cls = diff > 0 ? "up" : "down";
+  const arrow = diff > 0 ? "▲" : "▼";
+  const sign = diff > 0 ? "+" : "−";
+  return ` <span class="chg ${cls}">${arrow} ${sign}${yen(Math.abs(diff)).slice(1)}</span>`;
+}
+function sparkline(series, w = 200, h = 40) {
+  // series: [{date, max:{price}|null}]
+  const vals = series.map((s) => s.max?.price ?? null).filter((v) => v != null);
+  if (vals.length < 2) {
+    return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><line x1="2" y1="${h / 2}" x2="${w - 2}" y2="${h / 2}" stroke="#e7e5e4" stroke-width="2" stroke-dasharray="4 4"/></svg>`;
+  }
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const span = max - min || 1;
+  const pts = vals.map((v, i) =>
+    `${(2 + i / (vals.length - 1) * (w - 4)).toFixed(1)},${(h - 3 - (v - min) / span * (h - 6)).toFixed(1)}`);
+  const up = vals[vals.length - 1] >= vals[0];
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts.join(" ")}" fill="none" stroke="${up ? "#dc2626" : "#2563eb"}" stroke-width="2"/></svg>`;
+}
+function shopName(key) { return SHOP_BY_KEY.get(key)?.name || key; }
+function oneShopNote(now) {
+  // 公開条件（TTP仕様の緩和版）: 2社以上で比較、1社のみは明記して表示
+  return now && now.shopCount === 1
+    ? ` <span class="badge">1社のみ掲載</span>` : "";
+}
+function crumbs(items) {
+  return `<div class="crumbs">${items.map(([href, label]) =>
+    href ? `<a href="${href}">${esc(label)}</a>` : esc(label))
+    .join(" ＞ ")}</div>`;
+}
+function heroCard(model, group, cond) {
+  const now = group ? group.now[cond] : model.now[cond];
+  const label = CONDS.find((c) => c.key === cond).label;
+  const scope = group
+    ? `${model.name}${group.storage ? " " + group.storage : ""}`
+    : model.name;
+  if (!now) {
+    return `<div class="hero"><div class="cond">${esc(scope)}・${label}</div>
+<div>現在、掲載中の買取価格はありません。</div></div>`;
+  }
+  const rate = cond === "new" ? buyRate(model, now.price) : null;
+  return `<div class="hero"><div class="cond">${esc(scope)}・${label}</div>
+<div><span class="shop">${esc(shopName(now.shopKey))}</span> が最高値${oneShopNote(now)}</div>
+<div class="price">${yen(now.price)}${diffBadge(now.diff)}</div>
+<div class="small">${now.shopCount}社を比較 ／ 取得 ${esc(now.date)}</div>
+${rate != null ? `<div class="small">発売時価格 ${yen(model.specView.launchPrice)} ／ 買取率 ${rate}%</div>` : ""}
+</div>`;
+}
+// フリマ相場と買取最高値の差額（販売側と買取側の両面表示）
+function spreadHtml(furima, buyNow) {
+  if (!furima || !buyNow) return "";
+  const d = furima.median - buyNow.price;
+  if (d < 0) {
+    return `<div class="note">フリマ相場（${yen(furima.median)}）が買取最高値（${yen(buyNow.price)}）を ${yen(-d)} 下回っています。販売価格 ＜ 買取価格の逆転状態です。</div>`;
+  }
+  return `<div class="small">フリマ相場との差額：${yen(d)}（フリマ相場 ${yen(furima.median)} − 買取最高値 ${yen(buyNow.price)}）</div>`;
+}
+function furimaHtml(furima) {
+  if (!furima) return "";
+  return `<div class="price-row"><span>Yahoo!フリマ相場（中央値）</span><b>${yen(furima.median)}</b></div>
+<div class="small">フリマ：平均 ${yen(furima.mean)} ／ 出品 ${furima.count}件 ／ ${esc(furima.date)} 時点</div>`;
+}
+
+// ---------- ページ出力 ----------
+fs.rmSync(DIST, { recursive: true, force: true });
+fs.mkdirSync(DIST, { recursive: true });
+const sitemapUrls = [];
+function writePage(relPath, content) {
+  const full = path.join(DIST, relPath);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content);
+}
+function page(relPath, urlPath, title, desc, body, opts = {}) {
+  writePage(relPath, layout({ title, desc, path: urlPath, body, ...opts }));
+  sitemapUrls.push(urlPath);
+}
+
+// ---------- トップページ ----------
+{
+  const sections = SERIES_ORDER.map((sk) => {
+    const ms = modelList.filter((m) => m.series === sk);
+    if (!ms.length) return "";
+    const cardsHtml = ms.map((m) => {
+      const img = m.jans[0].card.image_url;
+      const rows = m.groups.map((g) => {
+        const n = g.now.new;
+        const left = `${g.storage || "—"}／${n ? `${n.shopCount}社中 最高 ${esc(shopName(n.shopKey))}` : "買取掲載なし"}`;
+        return `<div class="price-row"><span>${left}</span><b>${n ? yen(n.price) : "—"}</b></div>`;
+      }).join("");
+      const fr = m.furima
+        ? `<div class="price-row"><span>フリマ相場（中央値）</span><b>${yen(m.furima.median)}</b></div>` : "";
+      return `<div class="card model-card">
+${img ? `<img src="${esc(img)}" alt="${esc(m.name)}" loading="lazy" width="64" height="64">` : ""}
+<div class="model-main">
+<div class="model-name"><a href="/motorola/${m.slug}/">${esc(m.name)}</a></div>
+${rows}${fr}
+<div class="small"><a href="/motorola/${m.slug}/">買取比較 →</a></div>
+</div></div>`;
+    }).join("");
+    return `<h2>${esc(SERIES_LABEL[sk])}（${ms.length}機種）</h2>${cardsHtml}`;
+  }).join("");
+  const pricedModels = modelList.filter((m) => m.now.new).length;
+  page("index.html", "/", "",
+    `日本で販売されたモトローラ端末の買取価格とフリマ相場を毎日記録する観測所。${pricedModels}機種の買取最高値を${SHOPS.length}社で比較。`,
+    `<h1>モトローラ 買取価格比較</h1>
+<p>日本で販売されたモトローラ（motorola）のスマートフォンについて、買取業者が公表している上限買取価格と、Yahoo!フリマの相場を毎日記録しています。</p>
+<p class="updated">最新の記録日：${latestDataDate} ／ 対象 ${modelList.length}機種・${cards.length}商品（JAN単位） ／ 買取掲載 ${SHOPS.length}社</p>
+${sections}
+<h2>このサイトについて</h2>
+<p>掲載価格は各業者が公表している「上限」買取価格で、実際の査定額は状態により下がります。最高値の定義や集計方法は<a href="/about/">このサイトについて</a>にまとめています。2台の機種を比べたいときは<a href="/compare/">2台比較</a>をご覧ください。</p>`,
+    { active: "home" });
+}
+
+// ---------- ハブ /motorola/ ----------
+{
+  const sections = SERIES_ORDER.map((sk) => {
+    const ms = modelList.filter((m) => m.series === sk);
+    if (!ms.length) return "";
+    const rows = ms.map((m) => {
+      const n = m.now.new, u = m.now.used;
+      return `<tr><td><a href="/motorola/${m.slug}/">${esc(m.name)}</a></td>
+<td class="num">${n ? yen(n.price) : "—"}</td>
+<td class="num">${u ? yen(u.price) : "—"}</td>
+<td class="num">${m.furima ? yen(m.furima.median) : "—"}</td>
+<td>${m.release ? esc(m.release.replaceAll("-", "/")) : ""}</td></tr>`;
+    }).join("");
+    return `<h2 id="series-${sk}">${esc(SERIES_LABEL[sk])}</h2>
+<table><tr><th>機種</th><th class="num">買取最高値（新品・未使用）</th><th class="num">買取最高値（中古）</th><th class="num">フリマ相場</th><th>発売日</th></tr>${rows}</table>`;
+  }).join("");
+  const shopRows = SHOPS.map((s) => {
+    const cnt = new Set(priceRows.filter((p) =>
+      p.source === s.key || p.source === s.key + "_used")
+      .map((p) => p.code)).size;
+    return `<tr><td><a href="/shop/${s.key}/">${s.name}</a></td><td class="num">${cnt}</td><td><a href="${s.url}" rel="nofollow noopener" target="_blank">公式サイト</a></td></tr>`;
+  }).join("");
+  page("motorola/index.html", "/motorola/", "機種一覧",
+    "モトローラ全機種の買取最高値・フリマ相場の一覧。",
+    `${crumbs([[null, "TOP"], [null, "機種一覧"]])}
+<h1>モトローラ 買取価格比較・機種一覧</h1>
+${sections}
+<h2>買取業者</h2>
+<table><tr><th>業者</th><th class="num">取扱商品数（JAN）</th><th>公式サイト</th></tr>${shopRows}</table>
+<p class="small">取扱商品数は当サイトが価格を記録できた商品の数です。各業者の条件は<a href="/shops/">買取業者一覧</a>をご覧ください。</p>
+<h2>高く売るために</h2>
+<p>買取価格は「上限」価格です。付属品（箱・ケーブル・未使用の付属品）をそろえ、本体の汚れを落としてから査定に出すと、上限に近い額になりやすくなります。キャリア版は、ネットワーク利用制限（○△×）の状態やSIMロック解除の有無で査定が変わることがあります。売る前に、端末の初期化とアカウントのサインアウトを忘れずに行ってください。</p>`,
+    { active: "models" });
+}
+
+// ---------- 機種ページ・容量ページ・JANページ ----------
+function specTable(m) {
+  const sv = m.specView;
+  const rows = [];
+  const add = (label, val) => { if (val) rows.push(`<tr><th>${label}</th><td>${esc(val)}</td></tr>`); };
+  add("発売日", m.release ? m.release.replaceAll("-", "/") : "");
+  add("発売時価格", sv.launchPrice ? `${yen(sv.launchPrice)}（メーカー公式ストア等）` : "");
+  add("画面", sv.display);
+  add("チップ", sv.chip);
+  add("メモリ（RAM）", sv.ram);
+  add("ストレージ", sv.storage);
+  add("カメラ", sv.camera);
+  add("バッテリー", sv.battery ? `${sv.battery.toLocaleString("ja-JP")}mAh` : "");
+  add("重さ", sv.weight);
+  add("防水・防塵", sv.ip);
+  if (sv.felica != null) rows.push(`<tr><th>おサイフケータイ</th><td>${sv.felica ? "対応" : "非対応"}</td></tr>`);
+  if (sv.fiveG != null) rows.push(`<tr><th>5G</th><td>${sv.fiveG ? "対応" : "非対応"}</td></tr>`);
+  return rows.length ? `<h2>スペック</h2><table>${rows.join("")}</table>` : "";
+}
+function rankingTable(janList, cond, caption) {
+  const rows = groupShopPrices(janList, cond, latestDataDate);
+  if (!rows.length) return "";
+  const trs = rows.map((r, i) => {
+    const diff = i === 0 ? "—" : yen(rows[0].price - r.price);
+    return `<tr><td class="num">${i + 1}</td><td><a href="/shop/${r.shopKey}/">${esc(shopName(r.shopKey))}</a></td><td class="num"><b>${yen(r.price)}</b></td><td class="num">${diff}</td><td>${esc(r.date)}</td></tr>`;
+  }).join("");
+  return `<h3>${esc(caption)}</h3>
+<table><tr><th class="num">順位</th><th>業者</th><th class="num">買取価格（上限）</th><th class="num">1位との差</th><th>取得日</th></tr>${trs}</table>`;
+}
+function trendSummary(janList, cond) {
+  const series = groupDailySeries(janList, cond)
+    .filter((s) => s.max);
+  if (!series.length) return "";
+  const prices = series.map((s) => s.max.price);
+  const hi = Math.max(...prices), lo = Math.min(...prices);
+  const hiD = series.find((s) => s.max.price === hi).date;
+  const loD = series.find((s) => s.max.price === lo).date;
+  const first = series[0], last = series[series.length - 1];
+  const chg = last.max.price - first.max.price;
+  const chgPct = first.max.price
+    ? Math.round(chg / first.max.price * 1000) / 10 : 0;
+  return `<div class="card">
+<div>高値 ${yen(hi)}（${hiD}）／安値 ${yen(lo)}（${loD}）</div>
+<div>期間の変化：${yen(first.max.price)} → ${yen(last.max.price)}（${chg > 0 ? "+" : ""}${chg.toLocaleString("ja-JP")}円 ／ ${chgPct}%）／記録 ${series.length}日</div>
+${sparkline(groupDailySeries(janList, cond), 300, 48)}
+</div>`;
+}
+function janRows(janList, model) {
+  const rows = janList.map((j) => {
+    const n = janShopPrices(j, "new", latestDataDate)
+      .filter((r) => r.fresh)[0];
+    const u = janShopPrices(j, "used", latestDataDate)
+      .filter((r) => r.fresh)[0];
+    const label = j.card.card_code || j.card.code;
+    const color = colorOf(j.card);
+    return `<tr><td><a href="/motorola/${model.slug}/${j.card.code}/">${esc(label)}</a>${color ? `<br><span class="small">${esc(color)}</span>` : ""}</td>
+<td>${esc(j.card.part || "")}</td>
+<td class="num">${n ? yen(n.price) : "—"}</td>
+<td class="num">${u ? yen(u.price) : "—"}</td>
+<td class="num">${j.furima ? yen(j.furima.median) : "—"}</td></tr>`;
+  }).join("");
+  return `<table><tr><th>型番（JAN）</th><th>版</th><th class="num">買取最高値（新品・未使用）</th><th class="num">買取最高値（中古）</th><th class="num">フリマ相場</th></tr>${rows}</table>`;
+}
+
+for (const m of modelList) {
+  const shopCount = m.now.new?.shopCount ?? m.now.used?.shopCount ?? 0;
+  // ---- 機種ページ ----
+  {
+    const heroes = m.groups.map((g) =>
+      heroCard(m, g, "new") + heroCard(m, g, "used")).join("");
+    const body = `${crumbs([["/", "TOP"], ["/motorola/", "機種一覧"], [null, m.name]])}
+<h1>${esc(m.name)} 買取価格比較${shopCount ? `（${shopCount}社・新品/中古）` : ""}</h1>
+${heroes}
+<div class="note">掲載価格は各業者が公表している上限買取価格です。実際の査定額は、本体の状態や付属品の有無で下がります。</div>
+<h2>フリマ相場と買取の差額</h2>
+${furimaHtml(m.furima)}
+${spreadHtml(m.furima, m.now.new)}
+<h2>業者別ランキング</h2>
+${m.groups.map((g) => rankingTable(g.jans, "new",
+    `${m.name}${g.storage ? " " + g.storage : ""}・新品・未開封・未使用`)).join("")}
+${m.groups.map((g) => rankingTable(g.jans, "used",
+    `${m.name}${g.storage ? " " + g.storage : ""}・中古`)).join("")}
+<h2>買取価格の推移（記録分）</h2>
+<h3>新品・未開封・未使用</h3>
+${trendSummary(m.jans, "new") || "<p>まだ記録がありません。</p>"}
+<h3>中古</h3>
+${trendSummary(m.jans, "used") || "<p>まだ記録がありません。</p>"}
+<h2>型番・カラー別</h2>
+${janRows(m.jans, m)}
+${specTable(m)}
+<h2>他の機種と比べる</h2>
+<p><a href="/compare/?a=${m.slug}">${esc(m.name)} と他の機種を2台比較する</a></p>
+<h2>他の機種の買取比較</h2>
+<p>${modelList.filter((x) => x.series === m.series && x.key !== m.key)
+    .map((x) => `<a href="/motorola/${x.slug}/">${esc(x.name)}</a>`)
+    .join(" ／ ")}</p>`;
+    page(`motorola/${m.slug}/index.html`, `/motorola/${m.slug}/`,
+      `${m.name} 買取価格比較`,
+      `${m.name}の買取最高値${m.now.new ? yen(m.now.new.price) : ""}を${SHOPS.length}社で比較。フリマ相場とスペックも掲載。`,
+      body, { active: "models" });
+  }
+  // ---- 容量ページ ----
+  for (const g of m.groups) {
+    const heroes = heroCard(m, g, "new") + heroCard(m, g, "used");
+    const daily = groupDailySeries(g.jans, "new").filter((s) => s.max);
+    // 日ごとの最高値（同じ価格が続く期間はまとめる）
+    const periods = [];
+    for (const s of daily) {
+      const lastP = periods[periods.length - 1];
+      if (lastP && lastP.price === s.max.price) lastP.to = s.date;
+      else periods.push({ from: s.date, to: s.date, price: s.max.price });
+    }
+    const periodRows = periods.reverse().map((p, i) => {
+      const next = periods[i + 1];
+      const chg = next ? p.price - next.price : null;
+      return `<tr><td>${p.from === p.to ? p.from : `${p.from} 〜 ${p.to}`}</td><td class="num">${yen(p.price)}</td><td class="num">${chg == null ? "—" : (chg > 0 ? "+" : "") + chg.toLocaleString("ja-JP")}</td></tr>`;
+    }).join("");
+    const body = `${crumbs([["/", "TOP"], ["/motorola/", "機種一覧"], [`/motorola/${m.slug}/`, m.name], [null, g.storage || "標準"]])}
+<h1>${esc(m.name)}${g.storage ? " " + esc(g.storage) : ""} 買取価格</h1>
+${heroes}
+<h2>フリマ相場と買取の差額</h2>
+${furimaHtml(g.furima)}
+${spreadHtml(g.furima, g.now.new)}
+<h2>業者別ランキング</h2>
+${rankingTable(g.jans, "new", "新品・未開封・未使用")}
+${rankingTable(g.jans, "used", "中古")}
+<h2>日ごとの最高値（新品・未開封・未使用）</h2>
+${periodRows ? `<table><tr><th>期間</th><th class="num">最高値</th><th class="num">前の期間との差</th></tr>${periodRows}</table>` : "<p>まだ記録がありません。</p>"}
+<h2>型番・カラー別</h2>
+${janRows(g.jans, m)}
+<p class="small"><a href="/motorola/${m.slug}/">${esc(m.name)} の機種ページへ</a></p>`;
+    page(`motorola/${m.slug}/${g.slug}/index.html`,
+      `/motorola/${m.slug}/${g.slug}/`,
+      `${m.name}${g.storage ? " " + g.storage : ""} 買取価格`,
+      `${m.name}${g.storage ? " " + g.storage : ""}の買取最高値と業者別ランキング、日ごとの推移。`,
+      body, { active: "models" });
+  }
+  // ---- JAN（型番）ページ ----
+  for (const j of m.jans) {
+    const c = j.card;
+    const label = c.card_code || c.code;
+    const color = colorOf(c);
+    const shopRows = (cond) => janShopPrices(j, cond, latestDataDate)
+      .map((r) => `<tr><td><a href="/shop/${r.shopKey}/">${esc(shopName(r.shopKey))}</a></td><td class="num"><b>${yen(r.price)}</b></td><td>${esc(r.date)}${r.fresh ? "" : "（確認中）"}</td></tr>`)
+      .join("");
+    const newRows = shopRows("new"), usedRows = shopRows("used");
+    const body = `${crumbs([["/", "TOP"], ["/motorola/", "機種一覧"], [`/motorola/${m.slug}/`, m.name], [null, label]])}
+<h1>${esc(m.name)} ${esc(label)}</h1>
+<p>${c.part ? `<span class="chip">${esc(c.part)}</span>` : ""}${j.storage ? `<span class="chip">${esc(j.storage)}</span>` : ""}${color ? `<span class="chip">${esc(color)}</span>` : ""}<span class="chip">JAN ${esc(c.code)}</span>${RELEASE[c.code] ? `<span class="chip">発売日 ${esc(RELEASE[c.code].replaceAll("-", "/"))}</span>` : ""}</p>
+${c.image_url ? `<p><img src="${esc(c.image_url)}" alt="${esc(m.name)}" width="120" height="120" style="object-fit:contain" loading="lazy"></p>` : ""}
+<h2>買取価格（新品・未開封・未使用）</h2>
+${newRows ? `<table><tr><th>業者</th><th class="num">買取価格（上限）</th><th>取得日</th></tr>${newRows}</table>` : "<p>掲載中の価格はありません。</p>"}
+<h2>買取価格（中古）</h2>
+${usedRows ? `<table><tr><th>業者</th><th class="num">買取価格（上限）</th><th>取得日</th></tr>${usedRows}</table>` : "<p>掲載中の価格はありません。</p>"}
+<h2>フリマ相場</h2>
+${furimaHtml(j.furima ? groupFurima([j]) : null) || "<p>フリマ相場の記録はありません。</p>"}
+<p class="small">商品名（出典）：${esc(c.name)}</p>
+<p><a href="/motorola/${m.slug}/">${esc(m.name)} の機種ページへ</a> ／ <a href="/compare/?a=${m.slug}">${esc(m.name)} を2台比較に入れる</a></p>`;
+    page(`motorola/${m.slug}/${c.code}/index.html`,
+      `/motorola/${m.slug}/${c.code}/`,
+      `${m.name} ${label} 買取価格`,
+      `${m.name}（${label}）の業者別買取価格とフリマ相場。`,
+      body, { active: "models" });
+  }
+}
+
+// ---------- 業者一覧・業者ページ ----------
+{
+  const cardsHtml = SHOPS.map((s) => {
+    const codes = new Set(priceRows.filter((p) =>
+      p.source === s.key || p.source === s.key + "_used")
+      .map((p) => p.code));
+    const modelsCovered = new Set([...codes].map((code) =>
+      jans.get(code)?.modelKey)).size;
+    return `<div class="card"><div class="model-name"><a href="/shop/${s.key}/">${s.name}</a></div>
+<div class="small">取扱い ${modelsCovered}機種・${codes.size}商品（JAN） ／ <a href="${s.url}" rel="nofollow noopener" target="_blank">公式サイト</a></div></div>`;
+  }).join("");
+  page("shops/index.html", "/shops/", "買取業者一覧",
+    "モトローラの買取価格を掲載している業者一覧。",
+    `${crumbs([["/", "TOP"], [null, "買取業者一覧"]])}
+<h1>買取業者一覧</h1>
+<p>当サイトが買取価格を記録している業者です。掲載順は価格とは関係ありません。</p>
+${cardsHtml}`,
+    { active: "models" });
+}
+for (const s of SHOPS) {
+  const rowsFor = (cond) => modelList.map((m) => {
+    const src = cond === "used" ? s.key + "_used" : s.key;
+    let best = null, bestJan = null;
+    for (const j of m.jans) {
+      const r = latestAtOrBefore(j.hist.get(src) || [], latestDataDate);
+      if (r && daysBetween(r.date, latestDataDate) <= FRESH_DAYS
+          && (!best || r.price > best.price)) { best = r; bestJan = j; }
+    }
+    if (!best) return "";
+    const top = groupMaxAt(m.jans, cond, latestDataDate);
+    const gap = top ? top.price - best.price : null;
+    return `<tr><td><a href="/motorola/${m.slug}/">${esc(m.name)}</a></td><td class="num"><b>${yen(best.price)}</b></td><td class="num">${gap ? `最高値まで ${yen(gap)}` : "最高値"}</td><td>${esc(best.date)}</td></tr>`;
+  }).join("");
+  const newRows = rowsFor("new"), usedRows = rowsFor("used");
+  page(`shop/${s.key}/index.html`, `/shop/${s.key}/`, `${s.name}の買取価格`,
+    `${s.name}が公表しているモトローラ端末の買取価格一覧。`,
+    `${crumbs([["/", "TOP"], ["/shops/", "買取業者一覧"], [null, s.name]])}
+<h1>${s.name}のモトローラ買取価格</h1>
+<p><a href="${s.url}" rel="nofollow noopener" target="_blank">${s.name} 公式サイト</a></p>
+<h2>新品・未開封・未使用</h2>
+${newRows ? `<table><tr><th>機種</th><th class="num">買取価格（上限）</th><th class="num">最高値との差</th><th>取得日</th></tr>${newRows}</table>` : "<p>掲載中の価格はありません。</p>"}
+<h2>中古</h2>
+${usedRows ? `<table><tr><th>機種</th><th class="num">買取価格（上限）</th><th class="num">最高値との差</th><th>取得日</th></tr>${usedRows}</table>` : "<p>掲載中の価格はありません。</p>"}
+<p class="small">価格は当サイトが記録した公表上限価格です。最新の価格と査定条件は公式サイトでご確認ください。</p>`,
+    { active: "models" });
+}
+
+// ---------- 指数 ----------
+const indexMembers = modelList.filter((m) => {
+  const base = groupMaxAt(m.jans, "new", firstDate);
+  const now = groupMaxAt(m.jans, "new", latestDataDate);
+  return base && now;
+});
+function indexValueAt(date) {
+  const ratios = [];
+  for (const m of indexMembers) {
+    const base = groupMaxAt(m.jans, "new", firstDate);
+    const v = groupMaxAt(m.jans, "new", date);
+    if (base && v) ratios.push(v.price / base.price);
+  }
+  if (!ratios.length) return null;
+  return Math.round(ratios.reduce((a, b) => a + b, 0) / ratios.length
+    * 100 * 100) / 100;
+}
+{
+  const dates = dateRange(firstDate, latestDataDate);
+  const rows = dates.map((d) => {
+    const v = indexValueAt(d);
+    return v == null ? "" :
+      `<tr><td>${d}</td><td class="num">${v.toFixed(2)}</td></tr>`;
+  }).join("");
+  const now = indexValueAt(latestDataDate);
+  page("price-index/index.html", "/price-index/", "モトローラ買取指数",
+    "モトローラ主要機種の買取最高値から算出する指数。",
+    `<h1>モトローラ買取指数</h1>
+<p>対象機種の「新品・未開封・未使用」買取最高値の平均的な動きを示す指数です。基準日（${firstDate}）を100とします。算出方法は<a href="/price-index/about/">指数の説明</a>をご覧ください。</p>
+<div class="hero"><div class="cond">${latestDataDate} 時点</div><div class="price">${now != null ? now.toFixed(2) : "—"}</div>
+<div class="small">構成 ${indexMembers.length}機種</div></div>
+<h2>指数の推移</h2>
+<table><tr><th>日付</th><th class="num">指数</th></tr>${rows}</table>
+<h2>構成機種</h2>
+<p>${indexMembers.map((m) => `<a href="/motorola/${m.slug}/">${esc(m.name)}</a>`).join(" ／ ")}</p>`,
+    { active: "index" });
+  page("price-index/about/index.html", "/price-index/about/", "指数の説明",
+    "モトローラ買取指数の算出方法。",
+    `<h1>指数の説明</h1>
+<h2>算出方法</h2>
+<p>モトローラ買取指数は、記録開始日（${firstDate}）と各日付の両方で買取最高値（新品・未開封・未使用）が記録できた機種を構成機種とし、各機種について「その日の最高値 ÷ 基準日の最高値」を求め、その平均を100倍したものです。</p>
+<p>構成機種は現在 ${indexMembers.length}機種です。記録日数が増えるにつれて、相場全体の方向感をつかむ目安として使えるようになります。</p>
+<h2>注意</h2>
+<p>指数は相場の方向感をつかむための目安です。個別機種の売買判断は、各機種ページの価格推移をあわせてご覧ください。価格データの出典と定義は<a href="/about/">このサイトについて</a>をご覧ください。</p>`,
+    { active: "index" });
+}
+
+// ---------- 2台比較 ----------
+// クライアント用データ（スペック＋価格＋推移）を埋め込む
+const compareData = {};
+for (const m of modelList) {
+  compareData[m.slug] = {
+    name: m.name,
+    release: m.release ? m.release.replaceAll("-", "/") : "",
+    launchPrice: m.specView.launchPrice,
+    display: m.specView.display,
+    chip: m.specView.chip,
+    ram: m.specView.ram,
+    storage: m.specView.storage,
+    camera: m.specView.camera,
+    battery: m.specView.battery,
+    weight: m.specView.weight,
+    ip: m.specView.ip,
+    felica: m.specView.felica,
+    fiveG: m.specView.fiveG,
+    buyNew: m.now.new?.price ?? null,
+    buyUsed: m.now.used?.price ?? null,
+    buyShops: m.now.new?.shopCount ?? 0,
+    furima: m.furima?.median ?? null,
+    rate: buyRate(m, m.now.new?.price ?? null),
+    series: groupDailySeries(m.jans, "new")
+      .map((s) => [s.date, s.max?.price ?? null]),
+  };
+}
+{
+  const options = modelList.map((m) =>
+    `<option value="${m.slug}">${esc(m.name)}</option>`).join("");
+  const dataJson = JSON.stringify(compareData).replace(/</g, "\\u003c");
+  const body = `<h1>2台スペック比較</h1>
+<p>モトローラの2機種を選び、スペックと買取価格・フリマ相場・価格推移を並べて比較できます。</p>
+<div class="kv">
+<label>機種A <select id="sel-a">${options}</select></label>
+<label>機種B <select id="sel-b">${options}</select></label>
+</div>
+<div id="cmp-out"></div>
+<script>
+var DATA = ${dataJson};
+var selA = document.getElementById("sel-a");
+var selB = document.getElementById("sel-b");
+function yen(n){ return n == null ? "—" : "¥" + n.toLocaleString("ja-JP"); }
+function row(label, a, b){
+  // a/b は表示文字列。数値の優劣を付ける項目は rowNum を使う
+  return "<tr><th>" + label + "</th><td>" + (a == null || a === "" ? "—" : a) + "</td><td>" + (b == null || b === "" ? "—" : b) + "</td></tr>";
+}
+function rowNum(label, av, bv, fmt, higherWins){
+  var ca = "", cb = "";
+  if (av != null && bv != null && av !== bv) {
+    var aWin = higherWins ? av > bv : av < bv;
+    if (aWin) ca = "spec-win"; else cb = "spec-win";
+  }
+  var as = av == null ? "—" : fmt(av), bs = bv == null ? "—" : fmt(bv);
+  return "<tr><th>" + label + "</th><td class='" + ca + "'>" + as + "</td><td class='" + cb + "'>" + bs + "</td></tr>";
+}
+function render(){
+  var a = DATA[selA.value], b = DATA[selB.value];
+  if (!a || !b) return;
+  var html = "<h2>" + a.name + " vs " + b.name + "</h2><table>";
+  html += "<tr><th></th><th><a href='/motorola/" + selA.value + "/'>" + a.name + "</a></th><th><a href='/motorola/" + selB.value + "/'>" + b.name + "</a></th></tr>";
+  html += row("発売日", a.release, b.release);
+  html += rowNum("発売時価格", a.launchPrice, b.launchPrice, yen, false);
+  html += row("画面", a.display, b.display);
+  html += row("チップ", a.chip, b.chip);
+  html += row("メモリ（RAM）", a.ram, b.ram);
+  html += row("ストレージ", a.storage, b.storage);
+  html += row("カメラ", a.camera, b.camera);
+  html += rowNum("バッテリー", a.battery, b.battery, function(v){ return v.toLocaleString("ja-JP") + "mAh"; }, true);
+  html += row("重さ", a.weight, b.weight);
+  html += row("防水・防塵", a.ip, b.ip);
+  html += row("おサイフケータイ", a.felica == null ? null : (a.felica ? "対応" : "非対応"), b.felica == null ? null : (b.felica ? "対応" : "非対応"));
+  html += row("5G", a.fiveG == null ? null : (a.fiveG ? "対応" : "非対応"), b.fiveG == null ? null : (b.fiveG ? "対応" : "非対応"));
+  html += "</table><h2>価格の比較</h2><table>";
+  html += "<tr><th></th><th>" + a.name + "</th><th>" + b.name + "</th></tr>";
+  html += rowNum("買取最高値（新品・未使用）", a.buyNew, b.buyNew, yen, true);
+  html += rowNum("買取最高値（中古）", a.buyUsed, b.buyUsed, yen, true);
+  html += rowNum("フリマ相場（中央値）", a.furima, b.furima, yen, true);
+  html += rowNum("買取率", a.rate, b.rate, function(v){ return v + "%"; }, true);
+  html += "</table>";
+  if (a.buyNew != null && b.buyNew != null) {
+    var d = a.buyNew - b.buyNew;
+    html += "<p>買取最高値（新品・未使用）の差は " + yen(Math.abs(d)) + "（" + (d >= 0 ? a.name : b.name) + " が高い）です。</p>";
+  }
+  html += "<h2>買取最高値の推移</h2><div id='cmp-chart'></div>";
+  document.getElementById("cmp-out").innerHTML = html;
+  drawChart(a, b);
+  try {
+    var url = "/compare/?a=" + selA.value + "&b=" + selB.value;
+    history.replaceState(null, "", url);
+  } catch (e) {}
+}
+function drawChart(a, b){
+  var dates = [];
+  var seen = {};
+  [a, b].forEach(function(m){ m.series.forEach(function(p){ if (!seen[p[0]]) { seen[p[0]] = 1; dates.push(p[0]); } }); });
+  dates.sort();
+  function val(m, d){ var v = null; m.series.forEach(function(p){ if (p[0] <= d && p[1] != null) v = p[1]; }); return v; }
+  var vals = [];
+  dates.forEach(function(d){ [val(a, d), val(b, d)].forEach(function(v){ if (v != null) vals.push(v); }); });
+  var el = document.getElementById("cmp-chart");
+  if (vals.length < 2 || dates.length < 2) { el.innerHTML = "<p class='small'>推移を表示できる記録がまだ十分にありません。</p>"; return; }
+  var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals), span = (max - min) || 1;
+  var W = 320, H = 120;
+  function line(m, color){
+    var pts = [];
+    dates.forEach(function(d, i){
+      var v = val(m, d);
+      if (v == null) return;
+      pts.push((4 + i / (dates.length - 1) * (W - 8)).toFixed(1) + "," + (H - 14 - (v - min) / span * (H - 24)).toFixed(1));
+    });
+    return pts.length ? "<polyline points='" + pts.join(" ") + "' fill='none' stroke='" + color + "' stroke-width='2'/>" : "";
+  }
+  el.innerHTML = "<svg width='" + W + "' height='" + H + "' viewBox='0 0 " + W + " " + H + "'>" + line(a, "#dc2626") + line(b, "#2563eb") + "</svg>"
+    + "<div class='small'><span style='color:#dc2626'>■</span> " + a.name + " ／ <span style='color:#2563eb'>■</span> " + b.name + "</div>";
+}
+var params = new URLSearchParams(location.search);
+if (params.get("a") && DATA[params.get("a")]) selA.value = params.get("a");
+if (params.get("b") && DATA[params.get("b")]) selB.value = params.get("b");
+if (selA.value === selB.value && modelListSecond()) selB.value = modelListSecond();
+function modelListSecond(){ var keys = Object.keys(DATA); return keys.length > 1 ? keys[1] : null; }
+selA.addEventListener("change", render);
+selB.addEventListener("change", render);
+render();
+</script>`;
+  page("compare/index.html", "/compare/", "2台スペック比較",
+    "モトローラの2機種をスペックと買取価格・フリマ相場で比較。",
+    body, { active: "compare" });
+}
+
+// ---------- 固定ページ ----------
+page("about/index.html", "/about/", "このサイトについて",
+  `${SITE}の集計方法・価格の定義について。`,
+  `<h1>このサイトについて</h1>
+<h2>このサイトについて</h2>
+<p>${SITE}は、日本で販売されたモトローラ（motorola）のスマートフォンを対象に、買取業者が公表している買取価格と、Yahoo!フリマの相場を毎日記録する非公式の観測サイトです。モトローラおよび各買取業者とは関係ありません。</p>
+<h2>掲載価格の定義</h2>
+<p>買取価格は、各業者が自社サイトで公表している「上限」買取価格です。実際の査定額は、本体の状態・付属品の有無・ネットワーク利用制限の状態などで下がります。</p>
+<p>状態は「新品・未開封・未使用」と「中古」の2区分にそろえて記録しています。業者ごとに段の呼び名が違うため、各業者が公表する区分のうち、新品・未開封・未使用にあたる上限価格と、中古の上限価格を採用しています。</p>
+<h2>最高値の決め方</h2>
+<p>最高買取価格は、取得から7日以内の公表価格だけを対象に、その中で最も高い価格です。取得が古くなった価格は「確認中」として扱い、最高値の集計から外します。</p>
+<p>同じ機種・容量・状態の価格が2社以上そろった場合は「比較」として表示し、1社だけの場合は「1社のみ掲載」と明記して表示します。</p>
+<p>「前日比」は、前回取得した時点の最高値との差です。毎日記録しているため、通常は前日の最高値との差になります。</p>
+<h2>買取率</h2>
+<p>買取率は「買取最高値 ÷ 発売時価格」です。発売時価格はメーカー公式ストア等が発売時に公表した価格（SIMフリー版・税込）を使います。発売時価格を確認できない機種では買取率を表示しません。</p>
+<h2>フリマ相場</h2>
+<p>Yahoo!フリマの相場は、機種名で検索した出品のうち本体と判断できるものの価格の中央値です。買取価格（業者の上限価格）とは性質が違うため、並べて表示する際は差額として示しています。フリマ相場が買取最高値を下回る場合は、その旨を明示します。</p>
+<h2>取得方法</h2>
+<p>価格は各業者の公開ページから1日1回取得しています。取得先の負荷に配慮し、リクエスト間隔を空けて取得します。</p>
+<p><a href="/">トップへ戻る</a></p>`);
+
+page("privacy/index.html", "/privacy/", "プライバシーポリシー",
+  `${SITE}のプライバシーポリシー。`,
+  `<h1>プライバシーポリシー</h1>
+<h2>アクセス解析と広告について</h2>
+<p>当サイトでは、第三者配信の広告サービス（Google AdSense）を利用する場合があります。広告配信事業者は、ユーザーの興味に応じた広告を表示するためにCookieを使用することがあります。Cookieを無効にする方法や広告設定については、Googleの広告設定ページをご確認ください。</p>
+<h2>個人情報の取り扱い</h2>
+<p>当サイトは、氏名・住所などの個人情報を収集する機能を持ちません。お問い合わせでいただいたメールアドレスは、返信以外の目的では使用しません。</p>
+<h2>免責事項</h2>
+<p>当サイトに掲載する価格情報は、出典元の公開価格を記録したもので、正確性・最新性を保証するものではありません。当サイトの情報を利用して生じた損害について、運営者は責任を負いかねます。</p>
+<h2>著作権について</h2>
+<p>当サイトは非公式サイトであり、モトローラ（Motorola Mobility LLC）および各買取業者とは関係ありません。製品名・商品名などの権利は各権利者に帰属します。製品画像は出典元の掲載画像を参照表示しており、画像の権利も各権利者に帰属します。</p>`);
+
+page("contact/index.html", "/contact/", "お問い合わせ",
+  `${SITE}へのお問い合わせ。`,
+  `<h1>お問い合わせ</h1>
+<p>お問い合わせ：<a href="mailto:a84@muse.ai">a84@muse.ai</a></p>
+<p>価格データの誤り・掲載内容に関するご指摘は、出典元の価格と照合のうえ、次回以降の記録で修正します。価格は1日1回の記録のため、現在の価格と異なる場合があります。あらかじめご了承ください。</p>
+<p>権利者様からの掲載に関するご連絡がありましたら、内容を確認のうえ速やかに対応いたします。</p>
+<p><a href="/about/">このサイトについて</a>／<a href="/">トップへ戻る</a></p>`);
+
+page("pr/index.html", "/pr/", "PR表記",
+  `${SITE}の広告・アフィリエイトプログラムに関する表記。`,
+  `<h1>PR表記</h1>
+<h2>広告について</h2>
+<p>当サイトでは、第三者配信の広告サービス（Google AdSense）を利用しています。広告配信事業者は、ユーザーの興味に応じた広告を表示するためにCookieを使用することがあります。Cookieを無効にする方法や広告設定については、Googleの広告設定ページをご確認ください。</p>
+<h2>価格データとの関係</h2>
+<p>広告の掲載や収益の有無が、当サイトが記録する価格データや指数に影響することはありません。価格は出典元の公開価格をそのまま記録し、掲載順は価格で決めています。</p>`);
+
+// ---------- その他ファイル ----------
+writePage("style.css", CSS);
+fs.mkdirSync(path.join(DIST, "assets"), { recursive: true });
+writePage("assets/app.js", APP_JS);
+// サイトアイコン（assets/icon/*.b64 があれば dist ルートへ配置する。
+// アイコン未作成の間はスキップする）
+const ICON_SRC = path.join(BASE, "assets", "icon");
+if (fs.existsSync(ICON_SRC)) {
+  for (const fn of fs.readdirSync(ICON_SRC)) {
+    if (fn.endsWith(".b64")) {
+      fs.writeFileSync(path.join(DIST, fn.slice(0, -4)),
+        Buffer.from(fs.readFileSync(path.join(ICON_SRC, fn), "utf8")
+          .replace(/\s+/g, ""), "base64"));
+    }
+  }
+}
+writePage("robots.txt",
+  `User-agent: *\nAllow: /\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+writePage("sitemap.xml",
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+  sitemapUrls.map((u) => `<url><loc>${ORIGIN}${u}</loc><lastmod>${today}</lastmod></url>`).join("\n") +
+  `\n</urlset>\n`);
+
+console.log(`generated: ${sitemapUrls.length} pages (models=${modelList.length}, jans=${cards.length}, shops=${SHOPS.length}, indexMembers=${indexMembers.length}) -> ${DIST}`);
+
+// ---------- リンク整合性ガード（全観測所共通のPDCA） ----------
+{
+  const htmlFiles = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".html")) htmlFiles.push(p);
+    }
+  };
+  walk(DIST);
+  const resolveInternal = (raw) => {
+    const p = raw.split("#")[0].split("?")[0];
+    if (!p) return true;
+    if (p === "/") return fs.existsSync(path.join(DIST, "index.html"));
+    const rel = p.replace(/^\//, "");
+    if (p.endsWith("/")) return fs.existsSync(path.join(DIST, rel, "index.html"));
+    if (rel.split("/").pop().includes("."))
+      return fs.existsSync(path.join(DIST, rel));
+    return fs.existsSync(path.join(DIST, rel, "index.html")) ||
+      fs.existsSync(path.join(DIST, rel));
+  };
+  const deadLinks = new Map();
+  for (const f of htmlFiles) {
+    const html = fs.readFileSync(f, "utf8");
+    for (const m of html.matchAll(/href="(\/[^"]*)"/g)) {
+      const href = m[1];
+      if (href.startsWith("//")) continue;
+      if (!resolveInternal(href)) {
+        deadLinks.set(href, (deadLinks.get(href) || 0) + 1);
+      }
+    }
+  }
+  console.log(`[リンクガード] 内部リンク総点検: 対象 ${htmlFiles.length} ページ / リンク切れ ${deadLinks.size} 件`);
+  if (deadLinks.size) {
+    const list = [...deadLinks.entries()]
+      .map(([h, n]) => `${h}（${n}ページから参照）`).join(", ");
+    console.warn(`⚠⚠⚠ [リンクガード] 内部リンク切れ ${deadLinks.size} 件: ${list}`);
+  }
+}
