@@ -642,20 +642,24 @@ function page(relPath, urlPath, title, desc, body, opts = {}) {
     if (!ms.length) return "";
     const cardsHtml = ms.map((m) => {
       const img = m.jans[0].card.image_url;
-      const rows = m.groups.map((g) => {
-        const n = g.now.new;
-        const left = `${g.storage || "—"}／${n ? `${n.shopCount}社中 最高 ${esc(shopName(n.shopKey))}` : "買取掲載なし"}`;
-        return `<div class="price-row"><span>${left}</span><b>${n ? yen(n.price) : "—"}</b></div>`;
-      }).join("");
-      const fr = m.furima
+      // ラブカ式に「販売価格」と「買取価格」の2行ペアへ統一（2026-12-10 社長指示）。
+      // 買取価格は機種全体の最高値（新品・未開封・未使用）。容量グループ別の
+      // 内訳と中古買取は機種ページ側で出すため、トップカードには載せない。
+      // フリマ最安が無い機種は中央値を「販売価格（フリマ中央値）」として同じ
+      // 行位置に出し、ペアの形を崩さない。フリマ自体が無い機種は販売行なし。
+      const sell = m.furima
         ? (m.furima.min != null
           ? `<div class="price-row"><span>販売価格（フリマ最安）</span><b>${yen(m.furima.min)}</b></div>`
-          : `<div class="price-row"><span>フリマ相場（中央値）</span><b>${yen(m.furima.median)}</b></div>`) : "";
+          : `<div class="price-row"><span>販売価格（フリマ中央値）</span><b>${yen(m.furima.median)}</b></div>`)
+        : "";
+      const buy = m.now.new
+        ? `<div class="price-row"><span>買取価格（最高）</span><b>${yen(m.now.new.price)}</b></div>`
+        : "";
       return `<div class="card model-card">
 ${img ? `<img src="${esc(img)}" alt="${esc(m.name)}" loading="lazy" width="64" height="64">` : ""}
 <div class="model-main">
 <div class="model-name"><a href="/motorola/${m.slug}/">${esc(m.name)}</a></div>
-${rows}${fr}
+${sell}${buy}
 <div class="small"><a href="/motorola/${m.slug}/">買取比較 →</a></div>
 </div></div>`;
     }).join("");
