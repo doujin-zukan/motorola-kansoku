@@ -150,7 +150,7 @@ export const MODEL_SPECS = {
     ip: "IP68",
     felica: true,
   },
-  "moto g100": { fiveG: true },
+  "moto g100": { fiveG: true, battery: 5000, weight: "215g" },
   "moto e32s": {
     battery: 5000,
     weight: "185g",
