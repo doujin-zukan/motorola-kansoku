@@ -406,6 +406,14 @@ nav.main a.active{background:var(--accent);color:#fff}
 nav.main .nav-sep{flex-basis:100%;border-top:1px solid var(--line);margin:4px 0}
 nav.main .nav-subhead{flex-basis:100%;font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.08em}
 nav.main a.nav-text{font-size:13px;color:var(--accent)}
+.menu-btn{display:none;margin-left:auto;background:#fff;border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:18px;line-height:1;padding:8px 13px;cursor:pointer;font-family:inherit}
+@media(max-width:720px){
+  nav.main{display:none}
+  .menu-btn{display:inline-block}
+  nav.main.open{display:flex;flex-basis:100%;flex-direction:column;align-items:stretch;gap:2px;padding-top:8px}
+  nav.main.open .nav-sep,nav.main.open .nav-subhead{flex-basis:auto}
+  nav.main.open a{border-radius:10px;padding:9px 12px}
+}
 main{max-width:960px;margin:0 auto;padding:12px 12px 96px}
 footer .inner{max-width:960px;margin:0 auto;padding:8px 12px 88px;color:var(--mut);font-size:12px}
 nav.bottom-nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);display:flex;z-index:20;padding-bottom:env(safe-area-inset-bottom)}
@@ -484,7 +492,19 @@ function navHtml(active) {
 const ASSET_DAY = today.replaceAll("-", "");
 const assetVer = (s) =>
   ASSET_DAY + "-" + createHash("sha256").update(s).digest("hex").slice(0, 8);
-const APP_JS = `// モトローラ観測所 共通スクリプト（現在は予約）\n`;
+const APP_JS = `// モバイル用メニュー開閉（720px以下でのみボタンが表示される）
+(function(){
+  var btn = document.getElementById('menu-btn');
+  var nav = document.getElementById('main-nav');
+  if (!btn || !nav) return;
+  btn.addEventListener('click', function(){
+    var open = nav.classList.toggle('open');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.setAttribute('aria-label', open ? 'メニューを閉じる' : 'メニューを開く');
+    btn.textContent = open ? '✕' : '☰';
+  });
+})();
+`;
 const CSS_V = assetVer(CSS);
 const APP_V = assetVer(APP_JS);
 
@@ -509,8 +529,9 @@ function layout({ title, desc, path: p, body, active = "" }) {
 ${ADSENSE_CODE ? ADSENSE_CODE + "\n" : ""}</head>
 <body>
 <header><div class="header-inner">
-<div class="site-title"><a href="/">モトローラ<span class="accent">買取＆販売</span>観測所</a></div>
-<nav class="main">${nav.main}</nav>
+<div class="site-title"><a href="/">モトローラ<span class="accent">買取＆販売価格</span>観測所</a></div>
+<button class="menu-btn" id="menu-btn" type="button" aria-label="メニューを開く" aria-expanded="false" aria-controls="main-nav">☰</button>
+<nav class="main" id="main-nav">${nav.main}</nav>
 </div></header>
 <main>
 ${ADSENSE_SLOT_HTML ? `<div class="ad-slot">${ADSENSE_SLOT_HTML}</div>\n` : ""}${body}
