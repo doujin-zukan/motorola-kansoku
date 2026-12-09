@@ -234,6 +234,7 @@ def collect_master(conn, today):
              storage, today, today, p["image"]))
         stored += 1
     conn.commit()
+    os.makedirs(RAW_DIR, exist_ok=True)
     with open(os.path.join(RAW_DIR, "rakuuru_products.json"), "w",
               encoding="utf-8") as f:
         json.dump(phones, f, ensure_ascii=False, indent=1)
