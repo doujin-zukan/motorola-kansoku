@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS furima_stats (
   mean INTEGER,
   median INTEGER,
   count INTEGER NOT NULL,
+  min INTEGER,
   PRIMARY KEY (code, date)
 );
 CREATE TABLE IF NOT EXISTS runs (
@@ -336,11 +337,13 @@ def collect_furima(conn, today):
             continue
         mean = round(statistics.mean(sel))
         median = int(statistics.median(sel))
+        lowest = min(sel)
         for code in by_model[q]:
             conn.execute(
                 "INSERT OR REPLACE INTO furima_stats"
-                " (code, date, mean, median, count) VALUES (?, ?, ?, ?, ?)",
-                (code, today, mean, median, len(sel)))
+                " (code, date, mean, median, count, min)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (code, today, mean, median, len(sel), lowest))
             conn.execute(
                 "INSERT OR REPLACE INTO prices"
                 " (code, source, date, price, stock)"
@@ -361,6 +364,11 @@ def main():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(SCHEMA)
+    # 既存DB（min列追加前のダンプから復元されたもの）への移行
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(furima_stats)")]
+    if cols and "min" not in cols:
+        conn.execute("ALTER TABLE furima_stats ADD COLUMN min INTEGER")
+        conn.commit()
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     if which in ("all", "master"):
         collect_master(conn, today)
