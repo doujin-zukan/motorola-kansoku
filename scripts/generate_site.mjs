@@ -511,6 +511,12 @@ const APP_JS = `// モバイル用メニュー開閉（720px以下でのみボ�
 `;
 const CSS_V = assetVer(CSS);
 const APP_V = assetVer(APP_JS);
+const ICON_DIR_V = path.join(BASE, "assets", "icon");
+const ICON_SRC_TEXT = fs.existsSync(ICON_DIR_V)
+  ? fs.readdirSync(ICON_DIR_V).filter((f) => f.endsWith(".b64")).sort()
+      .map((f) => fs.readFileSync(path.join(ICON_DIR_V, f), "utf8")).join("")
+  : "";
+const ICON_V = assetVer(ICON_SRC_TEXT);
 
 function layout({ title, desc, path: p, body, active = "" }) {
   const fullTitle = title ? `${title} | ${SITE}` : SITE;
@@ -529,6 +535,10 @@ function layout({ title, desc, path: p, body, active = "" }) {
 <meta property="og:site_name" content="${esc(SITE)}">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"${esc(SITE)}","url":"${ORIGIN}/"}</script>
 <link rel="stylesheet" href="/style.css?v=${CSS_V}">
+<link rel="icon" href="/favicon.ico?v=${ICON_V}" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png?v=${ICON_V}">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=${ICON_V}">
+<link rel="manifest" href="/site.webmanifest?v=${ICON_V}">
 <meta name="theme-color" content="#1d6fb8">
 ${ADSENSE_CODE ? ADSENSE_CODE + "\n" : ""}</head>
 <body>
@@ -1221,6 +1231,20 @@ page("pr/index.html", "/pr/", "PR表記",
 <p>広告の掲載や収益の有無が、当サイトが記録する価格データに影響することはありません。価格は出典元の公開価格をそのまま記録し、掲載順は価格で決めています。</p>`);
 
 // ---------- その他ファイル ----------
+writePage("site.webmanifest", JSON.stringify({
+  name: SITE,
+  short_name: SITE,
+  start_url: "/",
+  display: "standalone",
+  background_color: "#f8fafc",
+  theme_color: "#1d6fb8",
+  icons: [
+    { src: `/icon-192.png?v=${ICON_V}`, sizes: "192x192", type: "image/png" },
+    { src: `/icon-512.png?v=${ICON_V}`, sizes: "512x512", type: "image/png" },
+    { src: `/icon-maskable-512.png?v=${ICON_V}`, sizes: "512x512", type: "image/png",
+      purpose: "maskable" },
+  ],
+}, null, 2) + "\n");
 writePage("style.css", CSS);
 fs.mkdirSync(path.join(DIST, "assets"), { recursive: true });
 writePage("assets/app.js", APP_JS);
