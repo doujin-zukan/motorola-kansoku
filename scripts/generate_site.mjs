@@ -446,11 +446,14 @@ h3{font-size:15px;margin:16px 0 6px}
 .price-row{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:2px 0;border-bottom:1px dashed var(--line)}
 .price-row:last-child{border-bottom:none}
 .price-row b{white-space:nowrap}
-.hero{background:#fff;border:2px solid var(--accent);border-radius:12px;padding:12px 14px;margin:10px 0}
-.hero .cond{font-size:12px;color:var(--mut)}
-.hero .price{font-size:26px;font-weight:800}
-.hero .shop{font-weight:700}
+/* 価格ボックスはバナー専用 .hero（line-height:0）と衝突させない
+   （2026-12-10 文字重なりPDCA: .hero 流用で機種ページの価格が重なった） */
+.hero-price{background:#fff;border:2px solid var(--accent);border-radius:12px;padding:12px 14px;margin:10px 0;line-height:1.6}
+.hero-price .cond{font-size:12px;color:var(--mut)}
+.hero-price .price{font-size:26px;font-weight:800;line-height:1.3}
+.hero-price .shop{font-weight:700}
 table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}
+@media(max-width:720px){table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}} /* 2026-12-10 文字バグ点検: スマホ幅で表が画面外へはみ出し文字が切れるのを防ぐ */
 th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
 th{background:#f1f5f9;white-space:nowrap}
 td.num,th.num{text-align:right;white-space:nowrap}
@@ -605,11 +608,11 @@ function heroCard(model, group, cond) {
     ? `${model.name}${group.storage ? " " + group.storage : ""}`
     : model.name;
   if (!now) {
-    return `<div class="hero"><div class="cond">${esc(scope)}・${label}</div>
+    return `<div class="hero-price"><div class="cond">${esc(scope)}・${label}</div>
 <div>現在、掲載中の買取価格はありません。</div></div>`;
   }
   const rate = cond === "new" ? buyRate(model, now.price) : null;
-  return `<div class="hero"><div class="cond">${esc(scope)}・${label}</div>
+  return `<div class="hero-price"><div class="cond">${esc(scope)}・${label}</div>
 <div><span class="shop">${esc(shopName(now.shopKey))}</span> が最高値${oneShopNote(now)}</div>
 <div class="price">${yen(now.price)}${diffBadge(now.diff)}</div>
 <div class="small">${now.shopCount}社を比較 ／ 取得 ${esc(now.date)}</div>
@@ -1328,4 +1331,18 @@ console.log(`generated: ${sitemapUrls.length} pages (models=${modelList.length},
       .map(([h, n]) => `${h}（${n}ページから参照）`).join(", ");
     console.warn(`⚠⚠⚠ [リンクガード] 内部リンク切れ ${deadLinks.size} 件: ${list}`);
   }
+  // ヒーロークラスガード（2026-12-10 文字重なりPDCA）: バナー専用
+  // .hero（line-height:0）をテキスト要素が流用すると文字行が潰れて
+  // 重なる。全ページで .hero はバナーの1件だけが正常（トップ限定の
+  // 検査では機種ページの価格ボックス流用を見逃したため全ページ検査）。
+  let heroBad = 0;
+  for (const f of htmlFiles) {
+    const html = fs.readFileSync(f, "utf8");
+    const uses = (html.match(/class="hero"/g) || []).length;
+    if (uses > 1) { // 0件はリダイレクト専用ページ等で正常
+      heroBad++;
+      console.warn(`⚠⚠⚠ [ヒーローガード] ${path.relative(DIST, f)}: .hero 使用 ${uses} 件（バナーの1件が正常。テキストは .hero-price 等の別クラスを使うこと）`);
+    }
+  }
+  console.log(`[ヒーローガード] 全${htmlFiles.length}ページ検査 / 異常 ${heroBad} ページ`);
 }
