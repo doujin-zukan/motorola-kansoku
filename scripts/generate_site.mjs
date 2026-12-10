@@ -398,7 +398,7 @@ const CSS = `
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;color:var(--ink);background:var(--bg);font-size:15px;line-height:1.6}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
-header{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+header{background:#fff;border-bottom:1px solid var(--line)}
 .header-inner{max-width:960px;margin:0 auto;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .site-title{font-weight:700;font-size:17px}
 .site-title a{color:var(--ink)}
