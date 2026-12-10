@@ -207,3 +207,8 @@
 - 発見: 機種ページ（例 motorola razr 60 ultra）の価格ボックス4件で文字が重なり読めなかった。根本原因は価格ボックスがバナー専用クラス .hero（line-height:0）を流用していたこと。今朝のヒーロータイル修正（.hero-panel分離）の横展開漏れで、他7サイトには無かった。
 - 修正: 価格ボックスを .hero-price へ改名（line-height明示）。あわせてスマホ幅で表が画面外へはみ出し文字が切れる問題（機種ページ579px等）に、表の横スクロールCSSを追加。ヒーローガードを全ページ検査で新設。
 - ローカル検証: 264ページ生成、リンク切れ0、ヒーローガード異常0、広告スロット維持、ヘッダー非追従維持。修正後スクショ: ~/workspace/text-overlap-audit-20261210/after/motorola-detail-local.png
+
+## 2026-12-10 姉妹サイトへPixel観測所を追加
+- 変更: 生成器 scripts/generate_site.mjs の SISTER_SITES に「Google Pixel買取＆販売価格観測所」（https://pixel.kurousagi-investor.com/）を追加。表示位置は従来どおりサイドバー（メニュー）内の姉妹サイト欄のみで、本文には置いていない。
+- 検証（ローカル生成）: 264ページ生成、リンクガード リンク切れ0、ヒーローガード異常0。Pixelリンクは264ページ（全ページ）にあり、main本文内への混入0。広告スロット9533069498維持、position:sticky 0ページ（ヘッダー非追従維持）。検証用distは片付け済み。
+- push: 変更前にリモート現行の生成器・STATUS.mdとローカルが完全一致することを確認してから、GitHubコネクタ push-files で main へ投入（生成器＋STATUS.md）。本番反映は明朝の定期実行（daily-update）による。手動実行はしていない。
