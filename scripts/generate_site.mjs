@@ -18,15 +18,21 @@ const SITE = "モトローラ買取＆販売価格観測所";
 const ORIGIN = "https://motorola.kurousagi-investor.com";
 const INDEXNOW_KEY = "091540fb099a834ef37cb123855b217e"; // IndexNow（Bing系への即時通知）用キー。<key>.txt として公開配信する前提の値で秘密情報ではない。
 
-// AdSense差し込み口: 既定値は無効。環境変数 ADSENSE_CODE（head内）/
-// ADSENSE_SLOT_HTML（main冒頭）で上書き可能。"none" で無効化できる。
+// AdSense差し込み口: 既定値はユニット「rabuka-top」（ラブカと共用）。
+// 環境変数 ADSENSE_CODE（head内）/ ADSENSE_SLOT_HTML（main冒頭）で
+// 上書き可能。"none" で無効化できる。
+const DEFAULT_ADSENSE_CODE =
+  `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9549524315892885" crossorigin="anonymous"></script>`;
+const DEFAULT_ADSENSE_SLOT_HTML =
+  `<!-- rabuka-top -->\n<ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9549524315892885" data-ad-slot="9533069498" data-ad-format="auto" data-full-width-responsive="true"></ins>\n<script>(adsbygoogle = window.adsbygoogle || []).push({});</script>`;
 function adsenseEnv(name, fallback) {
 const v = process.env[name];
 if (v === "none") return "";
 return v || fallback;
 }
-const ADSENSE_CODE = adsenseEnv("ADSENSE_CODE", "");
-const ADSENSE_SLOT_HTML = adsenseEnv("ADSENSE_SLOT_HTML", "");
+const ADSENSE_CODE = adsenseEnv("ADSENSE_CODE", DEFAULT_ADSENSE_CODE);
+const ADSENSE_SLOT_HTML =
+  adsenseEnv("ADSENSE_SLOT_HTML", DEFAULT_ADSENSE_SLOT_HTML);
 
 // ---------- 買取業者 ----------
 // prices.source は {key}=新品/未開封/未使用の上限、{key}_used=中古の上限。
