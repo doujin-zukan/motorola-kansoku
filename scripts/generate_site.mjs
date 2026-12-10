@@ -749,14 +749,14 @@ function specTable(m) {
   if (sv.fiveG != null) rows.push(`<tr><th>5G</th><td>${sv.fiveG ? "対応" : "非対応"}</td></tr>`);
   return rows.length ? `<h2>スペック</h2><table>${rows.join("")}</table>` : "";
 }
-function rankingTable(janList, cond, caption) {
+function rankingTable(janList, cond, caption, captionHref) {
   const rows = groupShopPrices(janList, cond, latestDataDate);
   if (!rows.length) return "";
   const trs = rows.map((r, i) => {
     const diff = i === 0 ? "—" : yen(rows[0].price - r.price);
     return `<tr><td class="num">${i + 1}</td><td><a href="/shop/${r.shopKey}/">${esc(shopName(r.shopKey))}</a></td><td class="num"><b>${yen(r.price)}</b></td><td class="num">${diff}</td><td>${esc(r.date)}</td></tr>`;
   }).join("");
-  return `<h3>${esc(caption)}</h3>
+  return `<h3>${captionHref ? `<a href="${captionHref}">${esc(caption)}</a>` : esc(caption)}</h3>
 <table><tr><th class="num">順位</th><th>業者</th><th class="num">買取価格（上限）</th><th class="num">1位との差</th><th>取得日</th></tr>${trs}</table>`;
 }
 function trendSummary(janList, cond) {
@@ -809,9 +809,11 @@ ${furimaHtml(m.furima, m.now.new)}
 ${spreadHtml(m.furima, m.now.new)}
 <h2>業者別ランキング</h2>
 ${m.groups.map((g) => rankingTable(g.jans, "new",
-    `${m.name}${g.storage ? " " + g.storage : ""}・新品・未開封・未使用`)).join("")}
+    `${m.name}${g.storage ? " " + g.storage : ""}・新品・未開封・未使用`,
+    `/motorola/${m.slug}/${g.slug}/`)).join("")}
 ${m.groups.map((g) => rankingTable(g.jans, "used",
-    `${m.name}${g.storage ? " " + g.storage : ""}・中古`)).join("")}
+    `${m.name}${g.storage ? " " + g.storage : ""}・中古`,
+    `/motorola/${m.slug}/${g.slug}/`)).join("")}
 <h2>買取価格の推移（記録分）</h2>
 <h3>新品・未開封・未使用</h3>
 ${trendSummary(m.jans, "new") || "<p>まだ記録がありません。</p>"}
@@ -876,7 +878,7 @@ ${janRows(g.jans, m)}
       .map((r) => `<tr><td><a href="/shop/${r.shopKey}/">${esc(shopName(r.shopKey))}</a></td><td class="num"><b>${yen(r.price)}</b></td><td>${esc(r.date)}${r.fresh ? "" : "（確認中）"}</td></tr>`)
       .join("");
     const newRows = shopRows("new"), usedRows = shopRows("used");
-    const body = `${crumbs([["/", "TOP"], ["/motorola/", "機種一覧"], [`/motorola/${m.slug}/`, m.name], [null, label]])}
+    const body = `${crumbs([["/", "TOP"], ["/motorola/", "機種一覧"], [`/motorola/${m.slug}/`, m.name], [`/motorola/${m.slug}/${storageSlug(j.storage)}/`, j.storage || "標準"], [null, label]])}
 <h1>${esc(m.name)} ${esc(label)}</h1>
 <p>${c.part ? `<span class="chip">${esc(c.part)}</span>` : ""}${j.storage ? `<span class="chip">${esc(j.storage)}</span>` : ""}${color ? `<span class="chip">${esc(color)}</span>` : ""}<span class="chip">JAN ${esc(c.code)}</span>${RELEASE[c.code] ? `<span class="chip">発売日 ${esc(RELEASE[c.code].replaceAll("-", "/"))}</span>` : ""}</p>
 ${c.image_url ? `<p><img src="${esc(c.image_url)}" alt="${esc(m.name)}" width="120" height="120" style="object-fit:contain" loading="lazy"></p>` : ""}
