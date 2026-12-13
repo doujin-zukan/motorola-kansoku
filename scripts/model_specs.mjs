@@ -13,6 +13,8 @@
 // - motorola razr 60 ultra ¥199,800：メーカー希望小売価格（発売報道）
 // スペックのうち g66j は motorola.co.jp 公式製品ページの仕様ブロックで確認。
 // razr 60 ultra の 4,700mAh / IP48 / FeliCa は発売報道・量販店仕様で確認。
+// 重量補完（2026-12-13）：razr 60 約188g・razr 60 ultra 約199g はMotorola Japan公式比較、
+// 他は国内仕様表・比較記事で一致した値。g52j系の防水は国内仕様 IP68。
 export const MODEL_SPECS = {
   "moto g64 5g": {
     launchPrice: 34800,
@@ -59,6 +61,7 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 480+",
     camera: "5,000万画素＋200万画素",
     battery: 5000,
+    weight: "約183g",
     ip: "IP52",
     felica: true,
   },
@@ -67,7 +70,8 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 695 5G",
     camera: "5,000万画素＋800万画素＋200万画素",
     battery: 5000,
-    ip: "IP52",
+    weight: "約206g",
+    ip: "IP68",
     felica: true,
   },
   "moto g52j ii": {
@@ -75,7 +79,8 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 695 5G",
     camera: "5,000万画素＋800万画素＋200万画素",
     battery: 5000,
-    ip: "IP52",
+    weight: "約206g",
+    ip: "IP68",
     felica: true,
   },
   "motorola razr 60": {
@@ -84,6 +89,7 @@ export const MODEL_SPECS = {
     chip: "MediaTek Dimensity 7400X",
     camera: "5,000万画素＋1,300万画素",
     battery: 4500,
+    weight: "約188g",
     ip: "IP48",
     felica: true,
   },
@@ -93,6 +99,7 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 8 Elite",
     camera: "5,000万画素＋5,000万画素",
     battery: 4700,
+    weight: "約199g",
     ip: "IP48",
     felica: true,
   },
@@ -101,6 +108,7 @@ export const MODEL_SPECS = {
     chip: "MediaTek Dimensity 7300X",
     camera: "5,000万画素＋1,300万画素",
     battery: 4200,
+    weight: "約188g",
     ip: "IPX8",
     felica: true,
   },
@@ -109,6 +117,7 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 8s Gen 3",
     camera: "5,000万画素＋5,000万画素",
     battery: 4000,
+    weight: "約189g",
     ip: "IPX8",
     felica: true,
   },
@@ -117,6 +126,7 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 7 Gen 1",
     camera: "6,400万画素＋1,300万画素",
     battery: 4200,
+    weight: "約188.6g",
     felica: true,
   },
   "motorola razr 40 ultra": {
@@ -124,6 +134,7 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 8+ Gen 1",
     camera: "1,200万画素＋1,300万画素",
     battery: 3800,
+    weight: "約188g",
     felica: true,
   },
   "motorola edge 50 pro": {
@@ -131,6 +142,7 @@ export const MODEL_SPECS = {
     chip: "Snapdragon 7 Gen 3",
     camera: "5,000万画素＋1,300万画素＋1,000万画素",
     battery: 4500,
+    weight: "約186g",
     ip: "IP68",
     felica: true,
   },
@@ -139,6 +151,7 @@ export const MODEL_SPECS = {
     chip: "MediaTek Dimensity 8350",
     camera: "5,000万画素＋5,000万画素＋1,000万画素",
     battery: 6000,
+    weight: "約184g",
     ip: "IP68 / IP69",
     felica: true,
   },
@@ -147,6 +160,7 @@ export const MODEL_SPECS = {
     chip: "MediaTek Dimensity 8020",
     camera: "5,000万画素＋1,300万画素",
     battery: 4400,
+    weight: "約171g",
     ip: "IP68",
     felica: true,
   },

@@ -780,6 +780,11 @@ ${sell}${buy}
     `<h1>モトローラ 買取価格比較</h1>
 <p>日本で販売されたモトローラ（motorola）のスマートフォンについて、買取業者が公表している上限買取価格と、Yahoo!フリマの相場を毎日記録しています。</p>
 <p class="updated">最新の記録日：${latestDataDate} ／ 対象 ${modelList.length}機種・${cards.length}商品（JAN単位） ／ 買取掲載 ${SHOPS.length}社</p>
+<h2>お得情報</h2>
+<div class="card"><div class="model-main">
+<div class="model-name"><a href="/news/mineo-motorola-razr-60/">mineoでmotorola razr 60購入で電子マネーギフト1万円分（12月27日まで）</a></div>
+<div class="small">2026年12月13日 ／ 申込期間は2026年12月27日まで</div>
+</div></div>
 ${sections}
 <h2>買取最高値ランキング（新品）</h2>
 <table><tr><th class="num">順位</th><th>機種</th><th class="num">買取最高値</th><th class="num">販売価格（フリマ最安）</th></tr>
@@ -1156,6 +1161,7 @@ for (const m of modelList) {
     camera: m.specView.camera,
     battery: m.specView.battery,
     weight: m.specView.weight,
+    weightG: parseFloat(String(m.specView.weight || "").replace(/[^0-9.]/g, "")) || null,
     ip: m.specView.ip,
     felica: m.specView.felica,
     fiveG: m.specView.fiveG,
@@ -1185,10 +1191,11 @@ var selA = document.getElementById("sel-a");
 var selB = document.getElementById("sel-b");
 function yen(n){ return n == null ? "—" : "¥" + n.toLocaleString("ja-JP"); }
 function row(label, a, b){
-  // a/b は表示文字列。数値の優劣を付ける項目は rowNum を使う
+  if ((a == null || a === "") && (b == null || b === "")) return "";
   return "<tr><th>" + label + "</th><td>" + (a == null || a === "" ? "—" : a) + "</td><td>" + (b == null || b === "" ? "—" : b) + "</td></tr>";
 }
 function rowNum(label, av, bv, fmt, higherWins){
+  if (av == null && bv == null) return "";
   var ca = "", cb = "";
   if (av != null && bv != null && av !== bv) {
     var aWin = higherWins ? av > bv : av < bv;
@@ -1197,27 +1204,35 @@ function rowNum(label, av, bv, fmt, higherWins){
   var as = av == null ? "—" : fmt(av), bs = bv == null ? "—" : fmt(bv);
   return "<tr><th>" + label + "</th><td class='" + ca + "'>" + as + "</td><td class='" + cb + "'>" + bs + "</td></tr>";
 }
+function maxGb(s){ var m = String(s || "").match(/[0-9.]+/g); if (!m) return null; var v = Math.max.apply(null, m.map(Number)); return v >= 1000 ? v / 1000 : v; }
+function rowMaxGb(label, a, b){
+  if (!a && !b) return "";
+  var av = maxGb(a), bv = maxGb(b), ca = "", cb = "";
+  if (av != null && bv != null && av !== bv) { if (av > bv) ca = "spec-win"; else cb = "spec-win"; }
+  return "<tr><th>" + label + "</th><td class='" + ca + "'>" + (a || "—") + "</td><td class='" + cb + "'>" + (b || "—") + "</td></tr>";
+}
 function render(){
   var a = DATA[selA.value], b = DATA[selB.value];
   if (!a || !b) return;
-  var html = "<h2>" + a.name + " vs " + b.name + "</h2><table>";
+  var html = "<h2>スペックの比較</h2><p class='small'>" + a.name + " vs " + b.name + "（優れている側を強調表示。空欄は未確認）</p><table>";
   html += "<tr><th></th><th><a href='/motorola/" + selA.value + "/'>" + a.name + "</a></th><th><a href='/motorola/" + selB.value + "/'>" + b.name + "</a></th></tr>";
-  html += row("発売日", a.release, b.release);
-  html += rowNum("発売時価格", a.launchPrice, b.launchPrice, yen, false);
-  html += row("画面", a.display, b.display);
-  html += row("チップ", a.chip, b.chip);
+  html += rowNum("重さ", a.weightG, b.weightG, function(v){ return "約" + v + "g"; }, false);
+  html += rowNum("バッテリー容量", a.battery, b.battery, function(v){ return v.toLocaleString("ja-JP") + "mAh"; }, true);
+  html += rowNum("バッテリー容量／重さ", (a.battery && a.weightG) ? Math.round(a.battery / a.weightG * 10) / 10 : null, (b.battery && b.weightG) ? Math.round(b.battery / b.weightG * 10) / 10 : null, function(v){ return v + "mAh/g"; }, true);
+  html += row("CPU（SoC）", a.chip, b.chip);
   html += rowNum("CPU性能 Geekbench 6 シングル（SoC平均）", a.gbSingle, b.gbSingle, function(v){ return v.toLocaleString("ja-JP"); }, true);
   html += rowNum("CPU性能 Geekbench 6 マルチ（SoC平均）", a.gbMulti, b.gbMulti, function(v){ return v.toLocaleString("ja-JP"); }, true);
-  html += row("モデム", a.modem, b.modem);
-  html += rowNum("モデム理論最大下り", a.downGbps, b.downGbps, function(v){ return v + "Gbps"; }, true);
-  html += row("メモリ（RAM）", a.ram, b.ram);
-  html += row("ストレージ", a.storage, b.storage);
+  html += row("画面", a.display, b.display);
+  html += rowMaxGb("メモリ（RAM）", a.ram, b.ram);
+  html += rowMaxGb("ストレージ", a.storage, b.storage);
   html += row("カメラ", a.camera, b.camera);
-  html += rowNum("バッテリー", a.battery, b.battery, function(v){ return v.toLocaleString("ja-JP") + "mAh"; }, true);
-  html += row("重さ", a.weight, b.weight);
   html += row("防水・防塵", a.ip, b.ip);
   html += row("おサイフケータイ", a.felica == null ? null : (a.felica ? "対応" : "非対応"), b.felica == null ? null : (b.felica ? "対応" : "非対応"));
   html += row("5G", a.fiveG == null ? null : (a.fiveG ? "対応" : "非対応"), b.fiveG == null ? null : (b.fiveG ? "対応" : "非対応"));
+  html += row("モデム", a.modem, b.modem);
+  html += rowNum("モデム理論最大下り", a.downGbps, b.downGbps, function(v){ return v + "Gbps"; }, true);
+  html += row("発売日", a.release, b.release);
+  html += rowNum("発売時価格", a.launchPrice, b.launchPrice, yen, false);
   html += "</table><h2>価格の比較</h2><table>";
   html += "<tr><th></th><th>" + a.name + "</th><th>" + b.name + "</th></tr>";
   html += rowNum("買取最高値（新品・未使用）", a.buyNew, b.buyNew, yen, true);
@@ -1273,6 +1288,42 @@ render();
   page("compare/index.html", "/compare/", "2台スペック比較",
     "モトローラの2機種をスペックと買取価格・フリマ相場で比較。",
     body, { active: "compare" });
+}
+
+// ---------- お得情報記事 ----------
+{
+  const razr60 = modelList.find((m) => m.slug === "motorola-razr-60");
+  const buyNow = razr60?.now?.new;
+  const priceNote = buyNow
+    ? `<p>当サイトの記録では、motorola razr 60の新品・未開封・未使用の買取最高値は${yen(buyNow.price)}（記録日 ${esc(buyNow.date)}）です。最新の価格は<a href="/motorola/motorola-razr-60/">motorola razr 60の価格ページ</a>で確認してください。買取価格は業者が公表する上限価格で、実際の査定額は状態などにより下がります。</p>`
+    : `<p>最新の価格は<a href="/motorola/motorola-razr-60/">motorola razr 60の価格ページ</a>で確認してください。</p>`;
+  page("news/mineo-motorola-razr-60/index.html", "/news/mineo-motorola-razr-60/",
+    "mineoでmotorola razr 60購入で電子マネーギフト1万円分（12月27日まで）",
+    "mineoのmotorola端末購入キャンペーン。2026年12月27日までにmotorola razr 60をmineoで購入すると、EJOICAセレクトギフト1万円分がもらえます。適用条件と注意事項をまとめました。",
+    `${crumbs([["/", "TOP"], [null, "お得情報"]])}
+<h1>mineoでmotorola razr 60購入で電子マネーギフト1万円分（12月27日まで）</h1>
+<p class="updated">2026年12月13日</p>
+<p>mineoで対象のmotorola端末を購入すると、電子マネーギフト「EJOICAセレクトギフト」がもらえるキャンペーンが行われています。motorola razr 60の場合は<strong>1万円分</strong>です。申込期間は<strong>2026年12月27日（日）まで</strong>です。</p>
+<h2>特典内容</h2>
+<table><tr><th>対象端末</th><th class="num">EJOICAセレクトギフト</th></tr>
+<tr><td><a href="/motorola/motorola-razr-60/">motorola razr 60</a></td><td class="num"><b>10,000円分</b></td></tr>
+<tr><td>motorola edge 70 fusion／motorola edge 60</td><td class="num">5,000円分</td></tr>
+<tr><td>moto g37j</td><td class="num">1,500円分</td></tr>
+<tr><td>moto g06</td><td class="num">1,000円分</td></tr>
+</table>
+<h2>適用条件</h2>
+<p>申込期間（2026年11月26日〜12月27日）中に、対象端末をmineoで購入した方が対象です。新規申込のほか、タイプ／プラン変更、端末追加購入も含まれます。購入は、mineo通信サービスを取り扱うWebページ、店舗、または電話からの購入に限ります。</p>
+<p>お試し200MBコースの申込と同時に端末を購入した場合や、お試し200MBコース利用中に端末を追加購入した場合は、適用対象外です。法人名義の方も対象外です。</p>
+<h2>特典の受け取り時期</h2>
+<p>特典は、mineoでの課金開始月を1カ月目とした3カ月目が付与月で、その月末までにmineoマイページでプレゼントされます。付与の際は電子メールで通知されます。</p>
+<p>2027年1月31日までにmineoで申込を承諾できなかった場合は特典が適用されません。支払状況によっても、特典が適用されない場合があります。</p>
+<h2>EJOICAセレクトギフトについて</h2>
+<p>EJOICAセレクトギフトは、さまざまな電子マネーやポイントの中から選んで交換できる電子マネーギフトです。店舗での支払いに直接使うことはできず、交換にはインターネット環境が必要です。有効期限があり、換金・返金・取消・再発行はできません。</p>
+<h2>当サイトの価格記録とあわせて確認</h2>
+${priceNote}
+<p>キャンペーンの詳細と最新の条件は、mineo公式ページで確認してください。</p>
+<p><a href="https://mineo.jp/campaign/cp-20261126/" rel="nofollow noopener" target="_blank">mineo公式キャンペーンページ →</a></p>
+<p class="small">出典：mineo「motorola端末購入で電子マネーギフトプレゼントキャンペーン」（2026年12月13日確認）。申込期間・内容は予告なく変更される場合があります。</p>`);
 }
 
 // ---------- 固定ページ ----------
