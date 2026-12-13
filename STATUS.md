@@ -251,3 +251,8 @@
 - 複合キー同定：JAN＝機種名+型番+キャリア+色/容量。取得元URLのstemが自分のJAN、またはstemのJANの機種（model_key）が一致する場合のみ採用。別機種1件（razr 5Gにmoto g100画像）は載せず未取得に倒した。altは「機種名 画像」「機種名 型番 画像」。
 - ローカル実測：126件自前化（合計約0.78MB、全件250x250）、生成266ページ・外部画像参照0・alt空欄0・画像リンク切れ0・リンク/ヒーローガード異常0。トップ58機種全て自前画像。自前画像なし状態のフォールバック（検証済み外部URL表示）も実証済み。
 - 本番反映はdaily-update手動実行（dispatch）が必要。初回実行でActionsが126件取得・commitし、生成・FTPまで同runで反映される想定。連続dispatchはしないこと。
+
+## 2026-12-13 型番パース失敗・収録漏れ横展開チェック（ラブカBP8 LLE欠落のPDCA）
+- 実測: ラクウル現行127件（58機種）＝DB127件、収集元にあってDBに無いJAN 0件・逆も0件。現時点の収録漏れなし。
+- 見つけた同型リスク: ①未知シリーズ名はフォールバックキーで無言収録（別機種合流に気づけない）②非電話除外・名前パース失敗・ページ打ち切りが無記録 ③ON CONFLICTがseries等を更新せず、razer表記1件がseries=otherのまま残留 ④edge20/edge 20表記ゆれが別機種化 ⑤買取JAN/機種名未照合・フリマ/販売除外が無記録。
+- 修正: model_key_matchedで未知パターンをWARN＋runs note（unknown_model/excluded/parse_dropped/bad_jan/truncated_kwにJAN・商品名明示）、edge20正規化（生成器も）、ON CONFLICT全項目更新、最終ページ満杯で打ち切り警告、買取Matcher未照合（unmatched_jan/name・ambiguous_name）を出典別runsへ、フリマ/販売除外理由集計。生成265ページ・58機種・127JAN・リンク切れ0で検証、site-build削除済み。

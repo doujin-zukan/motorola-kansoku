@@ -98,8 +98,12 @@ NON_PHONE_WORDS = ("buds", "watch", "バンド", "ケース", "カバー",
                    "イヤホン", "充電器", "アダプタ", "タグ", "tag")
 
 
-def parse_rakuuru_page(h):
-    """商品ブロック [{jan, rsku, name, maker, release, image}] を返す。"""
+def parse_rakuuru_page(h, stats=None):
+    """商品ブロック [{jan, rsku, name, maker, release, image}] を返す。
+
+    パース失敗（商品名が取れない等）は無言で捨てず stats["dropped"] に
+    JAN を集計する（2026-12-13 型番パース失敗PDCA・ラブカ同型対策）。
+    """
     out = []
     for m in re.finditer(
             r'product_detail\.aspx\?rsku=(\d+)&(?:amp;)?jan=(\d+)', h):
@@ -120,7 +124,11 @@ def parse_rakuuru_page(h):
     seen = {}
     for p in out:
         if p["name"]:
+            if len(p["jan"]) != 13 and stats is not None:
+                stats.setdefault("bad_jan", []).append(p["jan"])
             seen[p["jan"]] = p
+        elif stats is not None:
+            stats.setdefault("dropped", []).append(p["jan"])
     return list(seen.values())
 
 
@@ -166,8 +174,13 @@ MODEL_PATTERNS = [
 ]
 
 
-def model_key(name):
-    """フリマ照合・機種同定用の機種名キー（色・容量・チップ名を除く）。"""
+def model_key_matched(name):
+    """(機種キー, 既知パターンに一致したか) を返す。
+
+    未知の新シリーズ名はフォールバックキーで収録自体は続けるが、
+    呼び出し側で警告・runs記録できるよう matched=False を返す
+    （無言で別機種に合流させない・2026-12-13 PDCA）。
+    """
     s = name
     m = CARRIER_RE.match(s)
     if m:
@@ -178,10 +191,17 @@ def model_key(name):
         mm = re.search(pat, low)
         if mm:
             key = re.sub(r"\s+", " ", mm.group(0)).strip()
+            # "edge20" と "edge 20" を同一機種に寄せる（表記ゆれ吸収）
+            key = re.sub(r"\bedge(\d)", r"edge \1", key)
             if key == "motorola razr 5g":
                 key = "razr 5g"
-            return key
-    return re.sub(r"\s+", " ", low.split("  ")[0]).strip()
+            return key, True
+    return re.sub(r"\s+", " ", low.split("  ")[0]).strip(), False
+
+
+def model_key(name):
+    """フリマ照合・機種同定用の機種名キー（色・容量・チップ名を除く）。"""
+    return model_key_matched(name)[0]
 
 
 def series_of(key):
@@ -200,6 +220,8 @@ def series_of(key):
 
 def collect_master(conn, today):
     products = []
+    stats = {}
+    truncated = []
     for kw in RAKUURU_KEYWORDS:
         for pno in range(1, 7):
             url = RAKUURU_PART % (pno, urllib.parse.quote(kw))
@@ -209,17 +231,27 @@ def collect_master(conn, today):
                 print("rakuuru: kw=%r page %d FAILED %s" % (kw, pno, e),
                       flush=True)
                 break
-            page_products = parse_rakuuru_page(h)
+            page_products = parse_rakuuru_page(h, stats)
             print("rakuuru: kw=%r page %d -> %d products"
                   % (kw, pno, len(page_products)), flush=True)
+            if pno == 6 and len(page_products) >= 24:
+                # 最終ページが満杯＝打ち切りで取りこぼしている可能性
+                truncated.append(kw)
             if not page_products:
                 break
             products.extend(page_products)
             time.sleep(INTERVAL)
+            if len(page_products) < 24:
+                break  # 最終ページ（次ページは500になる）
     uniq = {p["jan"]: p for p in products}
     products = list(uniq.values())
     phones = [p for p in products
               if not any(w in p["name"].lower() for w in NON_PHONE_WORDS)]
+    excluded = [p for p in products if p not in phones]
+    unknown = [p for p in phones if not model_key_matched(p["name"])[1]]
+    for p in unknown:
+        print("WARN master: unknown model pattern jan=%s name=%r"
+              % (p["jan"], p["name"]), file=sys.stderr, flush=True)
     stored = 0
     for p in phones:
         carrier, storage, mcode = split_product_name(p["name"])
@@ -230,6 +262,9 @@ def collect_master(conn, today):
             " card_code, part, parallel, variant, first_seen, last_seen,"
             " image_url) VALUES (?, ?, NULL, ?, ?, ?, ?, 0, ?, ?, ?, ?)"
             " ON CONFLICT(code) DO UPDATE SET name=excluded.name,"
+            " series=excluded.series, series_name=excluded.series_name,"
+            " card_code=excluded.card_code, part=excluded.part,"
+            " variant=excluded.variant,"
             " last_seen=excluded.last_seen, image_url=excluded.image_url",
             (p["jan"], p["name"], series, series_name, mcode, carrier,
              storage, today, today, p["image"]))
@@ -239,9 +274,21 @@ def collect_master(conn, today):
     with open(os.path.join(RAW_DIR, "rakuuru_products.json"), "w",
               encoding="utf-8") as f:
         json.dump(phones, f, ensure_ascii=False, indent=1)
-    record_run(conn, today, "master_rakuuru", len(products), stored,
-               "phones=%d (excluded non-phone %d)"
-               % (len(phones), len(products) - len(phones)))
+    def _detail(items):
+        return ";".join("%s:%s" % (p["jan"], p["name"][:60])
+                        for p in items[:20])
+    note = ("phones=%d excluded_nonphone=%d [%s] unknown_model=%d [%s] "
+            "parse_dropped=%d [%s] bad_jan=%d [%s] truncated_kw=[%s]"
+            % (len(phones), len(excluded), _detail(excluded),
+               len(unknown), _detail(unknown),
+               len(stats.get("dropped", [])),
+               ",".join(stats.get("dropped", [])[:20]),
+               len(stats.get("bad_jan", [])),
+               ",".join(stats.get("bad_jan", [])[:20]),
+               ",".join(truncated)))
+    if truncated or stats.get("dropped"):
+        print("WARN master: %s" % note, file=sys.stderr, flush=True)
+    record_run(conn, today, "master_rakuuru", len(products), stored, note)
     print("master: fetched=%d stored=%d" % (len(products), stored),
           flush=True)
     return phones
@@ -307,6 +354,7 @@ def collect_furima(conn, today):
             key_owner[a] = mk
     stored_cards = 0
     total_items = 0
+    excl = {"accessory": 0, "other_model": 0}
     for q in models:
         items = []
         for query in [q] + MODEL_ALIASES.get(q, []):
@@ -321,6 +369,7 @@ def collect_furima(conn, today):
         for _id, title, price in items:
             t = re.sub(r"[\s　]", "", title.lower())
             if any(w in title for w in ACCESSORY_WORDS):
+                excl["accessory"] += 1
                 continue
             owner = None
             for mk in match_keys:
@@ -328,6 +377,7 @@ def collect_furima(conn, today):
                     owner = key_owner[mk]
                     break
             if owner != q:
+                excl["other_model"] += 1
                 continue
             sel.append(price)
         if not sel:
@@ -355,7 +405,7 @@ def collect_furima(conn, today):
               flush=True)
         time.sleep(INTERVAL)
     record_run(conn, today, "furima", total_items, stored_cards,
-               "models=%d" % len(models))
+               "models=%d excl=%s" % (len(models), excl))
 
 
 # ---------- 機種画像の自前配信 (selfhost_all, 2026-12-13) ----------

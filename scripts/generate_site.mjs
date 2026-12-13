@@ -162,11 +162,12 @@ for (const pat of MODEL_PATTERNS) {
 const mm = low.match(pat);
 if (mm) {
 let key = mm[0].replace(/\s+/g, " ").trim();
+key = key.replace(/\bedge(\d)/, "edge $1");
 if (key === "motorola razr 5g") key = "razr 5g";
 return key;
 }
 }
-return low.split(" ")[0].replace(/\s+/g, " ").trim();
+return low.split(/\s{2,}/)[0].replace(/\s+/g, " ").trim();
 }
 function seriesOf(key) {
 if (key.includes("razr")) return ["razr", "motorola razr"];
@@ -1493,6 +1494,13 @@ writePage("sitemap.xml",
   sitemapUrls.map((u) => `<url><loc>${ORIGIN}${u}</loc><lastmod>${today}</lastmod></url>`).join("\n") +
   `\n</urlset>\n`);
 
+{
+const unknown = cards.filter((c) => seriesOf(modelKey(c.name))[0] === "other");
+if (unknown.length) {
+console.warn(`[警告] 機種同定できなかった商品 ${unknown.length}件: ` +
+unknown.slice(0, 5).map((c) => c.name).join(" / "));
+}
+}
 console.log(`generated: ${sitemapUrls.length} pages (models=${modelList.length}, jans=${cards.length}, shops=${SHOPS.length}) -> ${DIST}`);
 
 // ---------- リンク整合性ガード（全観測所共通のPDCA） ----------
