@@ -1576,7 +1576,8 @@ for (const [dir, target, label] of [["news","/","トップ"], ["shop","/shops/",
 <meta http-equiv="refresh" content="0; url=${target}">
 </head><body><p><a href="${target}">${label}へ移動します</a></p></body></html>`);
 }
-writePage(".htaccess", "ErrorDocument 404 /404.html\n" +
+writePage(".htaccess", "RewriteEngine Off\n" +
+  "ErrorDocument 404 /404.html\n" +
   "RedirectMatch 301 ^/news/?$ /\n" +
   "RedirectMatch 301 ^/shop/?$ /shops/\n" +
   "<IfModule mod_headers.c>\n" +
