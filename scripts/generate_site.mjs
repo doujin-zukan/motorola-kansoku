@@ -1273,7 +1273,7 @@ function render(){
   html += "<tr><th></th><th><a href='/motorola/" + selA.value + "/'>" + a.name + "</a></th><th><a href='/motorola/" + selB.value + "/'>" + b.name + "</a></th></tr>";
   html += rowNum("重さ", a.weightG, b.weightG, function(v){ return "約" + v + "g"; }, false);
   html += rowNum("バッテリー容量", a.battery, b.battery, function(v){ return v.toLocaleString("ja-JP") + "mAh"; }, true);
-  html += rowNum("バッテリー容量／重さ", (a.battery && a.weightG) ? Math.round(a.battery / a.weightG * 10) / 10 : null, (b.battery && b.weightG) ? Math.round(b.battery / b.weightG * 10) / 10 : null, function(v){ return v + "mAh/g"; }, true);
+  html += rowNum("バッテリー容量<br>／重さ", (a.battery && a.weightG) ? Math.round(a.battery / a.weightG * 10) / 10 : null, (b.battery && b.weightG) ? Math.round(b.battery / b.weightG * 10) / 10 : null, function(v){ return v + "mAh/g"; }, true);
   html += row("CPU（SoC）", a.chip, b.chip);
   html += rowNum("CPU性能<br>Geekbench 6 シングル", a.gbSingle, b.gbSingle, function(v){ return v.toLocaleString("ja-JP"); }, true);
   html += rowNum("CPU性能<br>Geekbench 6 マルチ", a.gbMulti, b.gbMulti, function(v){ return v.toLocaleString("ja-JP"); }, true);
@@ -1282,17 +1282,17 @@ function render(){
   html += rowMaxGb("ストレージ", a.storage, b.storage);
   html += row("カメラ", a.camera, b.camera);
   html += row("防水・防塵", a.ip, b.ip);
-  html += row("おサイフケータイ", a.felica == null ? null : (a.felica ? "対応" : "非対応"), b.felica == null ? null : (b.felica ? "対応" : "非対応"));
+  html += row("おサイフ<br>ケータイ", a.felica == null ? null : (a.felica ? "対応" : "非対応"), b.felica == null ? null : (b.felica ? "対応" : "非対応"));
   html += row("5G", a.fiveG == null ? null : (a.fiveG ? "対応" : "非対応"), b.fiveG == null ? null : (b.fiveG ? "対応" : "非対応"));
   html += row("モデム", a.modem, b.modem);
-  html += rowNum("モデム理論最大下り", a.downGbps, b.downGbps, function(v){ return v + "Gbps"; }, true);
+  html += rowNum("モデム理論<br>最大下り", a.downGbps, b.downGbps, function(v){ return v + "Gbps"; }, true);
   html += row("発売日", a.release, b.release);
   html += rowNum("発売時価格", a.launchPrice, b.launchPrice, yen, false);
   html += "</table><h2>価格の比較</h2><table class='cmp'>";
   html += "<tr><th></th><th>" + a.name + "</th><th>" + b.name + "</th></tr>";
-  html += rowNum("買取最高値（新品・未使用）", a.buyNew, b.buyNew, yen, true);
-  html += rowNum("買取最高値（中古）", a.buyUsed, b.buyUsed, yen, true);
-  html += rowNum("フリマ相場（中央値）", a.furima, b.furima, yen, true);
+  html += rowNum("買取最高値<br>（新品・未使用）", a.buyNew, b.buyNew, yen, true);
+  html += rowNum("買取最高値<br>（中古）", a.buyUsed, b.buyUsed, yen, true);
+  html += rowNum("フリマ相場<br>（中央値）", a.furima, b.furima, yen, true);
   html += rowNum("買取率", a.rate, b.rate, function(v){ return v + "%"; }, true);
   html += "</table>";
   if (a.buyNew != null && b.buyNew != null) {
@@ -1388,9 +1388,9 @@ ${nrow("発売時価格", a.launchPrice, b.launchPrice, (v) => yen(v))}
 </table>
 <h2>価格の比較</h2>
 <table class="cmp"><tr><th></th><th>${esc(a.name)}</th><th>${esc(b.name)}</th></tr>
-${nrow("買取最高値（新品・未使用）", a.buyNew, b.buyNew, (v) => yen(v))}
-${nrow("買取最高値（中古）", a.buyUsed, b.buyUsed, (v) => yen(v))}
-${nrow("フリマ相場（中央値）", a.furima, b.furima, (v) => yen(v))}
+${nrow("買取最高値<br>（新品・未使用）", a.buyNew, b.buyNew, (v) => yen(v))}
+${nrow("買取最高値<br>（中古）", a.buyUsed, b.buyUsed, (v) => yen(v))}
+${nrow("フリマ相場<br>（中央値）", a.furima, b.furima, (v) => yen(v))}
 ${nrow("買取率", a.rate, b.rate, (v) => `${v}%`)}
 </table>
 <p>価格は毎日記録しています。各機種の店別買取価格・販売価格と推移は、<a href="/motorola/${ma.slug}/">${esc(a.name)}の機種ページ</a>と<a href="/motorola/${mb.slug}/">${esc(b.name)}の機種ページ</a>で確認できます。別の組み合わせは<a href="/compare/">2台比較</a>で選べます。</p>
