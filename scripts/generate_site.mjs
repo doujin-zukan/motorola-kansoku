@@ -529,6 +529,11 @@ table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}
 th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
 th{background:#f1f5f9;white-space:nowrap}
 td.num,th.num{text-align:right;white-space:nowrap}
+/* 2台比較表はスマホで横スクロールさせず画面内に収める（2026-12-16 右列見切れ修正） */
+table.cmp{table-layout:fixed;width:100%}
+table.cmp th:first-child{width:34%}
+table.cmp th,table.cmp td{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+@media(max-width:720px){table.cmp{display:table;overflow-x:visible;font-size:12px}table.cmp th,table.cmp td{padding:5px 6px}}
 .chg{font-weight:700;font-size:12px}
 .chg.up{color:var(--up)}.chg.down{color:var(--down)}.chg.flat{color:var(--flat)}
 .badge{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:1px 6px;background:#fef3c7;color:#92400e}
@@ -1264,14 +1269,14 @@ function rowMaxGb(label, a, b){
 function render(){
   var a = DATA[selA.value], b = DATA[selB.value];
   if (!a || !b) return;
-  var html = "<h2>スペックの比較</h2><p class='small'>" + a.name + " vs " + b.name + "（優れている側を強調表示。空欄は未確認）</p><table>";
+  var html = "<h2>スペックの比較</h2><p class='small'>" + a.name + " vs " + b.name + "（優れている側を強調表示。空欄は未確認）</p><table class='cmp'>";
   html += "<tr><th></th><th><a href='/motorola/" + selA.value + "/'>" + a.name + "</a></th><th><a href='/motorola/" + selB.value + "/'>" + b.name + "</a></th></tr>";
   html += rowNum("重さ", a.weightG, b.weightG, function(v){ return "約" + v + "g"; }, false);
   html += rowNum("バッテリー容量", a.battery, b.battery, function(v){ return v.toLocaleString("ja-JP") + "mAh"; }, true);
   html += rowNum("バッテリー容量／重さ", (a.battery && a.weightG) ? Math.round(a.battery / a.weightG * 10) / 10 : null, (b.battery && b.weightG) ? Math.round(b.battery / b.weightG * 10) / 10 : null, function(v){ return v + "mAh/g"; }, true);
   html += row("CPU（SoC）", a.chip, b.chip);
-  html += rowNum("CPU性能 Geekbench 6 シングル（SoC平均）", a.gbSingle, b.gbSingle, function(v){ return v.toLocaleString("ja-JP"); }, true);
-  html += rowNum("CPU性能 Geekbench 6 マルチ（SoC平均）", a.gbMulti, b.gbMulti, function(v){ return v.toLocaleString("ja-JP"); }, true);
+  html += rowNum("CPU性能<br>Geekbench 6 シングル", a.gbSingle, b.gbSingle, function(v){ return v.toLocaleString("ja-JP"); }, true);
+  html += rowNum("CPU性能<br>Geekbench 6 マルチ", a.gbMulti, b.gbMulti, function(v){ return v.toLocaleString("ja-JP"); }, true);
   html += row("画面", a.display, b.display);
   html += rowMaxGb("メモリ（RAM）", a.ram, b.ram);
   html += rowMaxGb("ストレージ", a.storage, b.storage);
@@ -1283,7 +1288,7 @@ function render(){
   html += rowNum("モデム理論最大下り", a.downGbps, b.downGbps, function(v){ return v + "Gbps"; }, true);
   html += row("発売日", a.release, b.release);
   html += rowNum("発売時価格", a.launchPrice, b.launchPrice, yen, false);
-  html += "</table><h2>価格の比較</h2><table>";
+  html += "</table><h2>価格の比較</h2><table class='cmp'>";
   html += "<tr><th></th><th>" + a.name + "</th><th>" + b.name + "</th></tr>";
   html += rowNum("買取最高値（新品・未使用）", a.buyNew, b.buyNew, yen, true);
   html += rowNum("買取最高値（中古）", a.buyUsed, b.buyUsed, yen, true);
@@ -1367,12 +1372,12 @@ for (const [ma, mb] of comparePairs) {
 <h1>${esc(a.name)} vs ${esc(b.name)} スペック・買取価格比較</h1>
 <p>${esc(a.name)}と${esc(b.name)}の重さ・バッテリー・CPU性能などのスペックと、買取価格・フリマ相場を並べて比較しています。${facts.length ? esc(facts.join("。") + "。") : ""}</p>
 <h2>スペックの比較</h2>
-<table><tr><th></th><th><a href="/motorola/${ma.slug}/">${esc(a.name)}</a></th><th><a href="/motorola/${mb.slug}/">${esc(b.name)}</a></th></tr>
+<table class="cmp"><tr><th></th><th><a href="/motorola/${ma.slug}/">${esc(a.name)}</a></th><th><a href="/motorola/${mb.slug}/">${esc(b.name)}</a></th></tr>
 ${nrow("重さ", a.weightG, b.weightG, (v) => `約${v}g`)}
 ${nrow("バッテリー容量", a.battery, b.battery, (v) => `${v.toLocaleString("ja-JP")}mAh`)}
 ${srow("CPU（SoC）", a.chip, b.chip)}
-${nrow("CPU性能 Geekbench 6 シングル（SoC平均）", a.gbSingle, b.gbSingle, (v) => v.toLocaleString("ja-JP"))}
-${nrow("CPU性能 Geekbench 6 マルチ（SoC平均）", a.gbMulti, b.gbMulti, (v) => v.toLocaleString("ja-JP"))}
+${nrow("CPU性能<br>Geekbench 6 シングル", a.gbSingle, b.gbSingle, (v) => v.toLocaleString("ja-JP"))}
+${nrow("CPU性能<br>Geekbench 6 マルチ", a.gbMulti, b.gbMulti, (v) => v.toLocaleString("ja-JP"))}
 ${srow("画面", a.display, b.display)}
 ${srow("メモリ（RAM）", a.ram, b.ram)}
 ${srow("ストレージ", a.storage, b.storage)}
@@ -1382,7 +1387,7 @@ ${srow("発売日", a.release, b.release)}
 ${nrow("発売時価格", a.launchPrice, b.launchPrice, (v) => yen(v))}
 </table>
 <h2>価格の比較</h2>
-<table><tr><th></th><th>${esc(a.name)}</th><th>${esc(b.name)}</th></tr>
+<table class="cmp"><tr><th></th><th>${esc(a.name)}</th><th>${esc(b.name)}</th></tr>
 ${nrow("買取最高値（新品・未使用）", a.buyNew, b.buyNew, (v) => yen(v))}
 ${nrow("買取最高値（中古）", a.buyUsed, b.buyUsed, (v) => yen(v))}
 ${nrow("フリマ相場（中央値）", a.furima, b.furima, (v) => yen(v))}
