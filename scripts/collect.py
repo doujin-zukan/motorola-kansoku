@@ -27,7 +27,7 @@ DB_PATH = os.path.join(BASE, "data", "kansoku.db")
 RAW_DIR = os.path.join(BASE, "data", "raw")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
       "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
-INTERVAL = 1.2
+INTERVAL = 3.0  # 2026-12-18 フリマ429対策で1.2秒から拡大
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
@@ -313,7 +313,7 @@ def furima_search(keyword, backoff_idx=0):
         if e.code == 404:
             return []
         if e.code == 429 and backoff_idx < 3:
-            wait = 20 * (backoff_idx + 1)
+            wait = 60 * (backoff_idx + 1)  # 2026-12-18 429時の待機を延長
             print("furima: 429, backoff %ds" % wait, flush=True)
             time.sleep(wait)
             return furima_search(keyword, backoff_idx + 1)

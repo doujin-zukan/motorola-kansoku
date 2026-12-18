@@ -836,8 +836,8 @@ ${sell}${buy}
     return `<h2>${esc(SERIES_LABEL[sk])}（${ms.length}機種）</h2>${cardsHtml}`;
   }).join("");
   const pricedModels = modelList.filter((m) => m.now.new).length;
-  page("index.html", "/", "",
-    `日本で販売されたモトローラ端末の買取価格とフリマ相場を毎日記録する観測所。${pricedModels}機種の買取最高値を${SHOPS.length}社で比較。`,
+  page("index.html", "/", "モトローラ買取価格比較｜一番高く売れる業者とフリマ相場",
+    `モトローラを一番高く売れる買取業者はどこか。${pricedModels}機種の買取最高値を${SHOPS.length}社で毎日比較し、Yahoo!フリマ相場・中古買取価格も記録。最新の記録日${latestDataDate}。`,
     `<h1>モトローラ 買取価格比較</h1>
 <p>日本で販売されたモトローラ（motorola）のスマートフォンについて、買取業者が公表している上限買取価格と、Yahoo!フリマの相場を毎日記録しています。</p>
 <p class="updated">最新の記録日：${latestDataDate} ／ 対象 ${modelList.length}機種・${cards.length}商品（JAN単位） ／ 買取掲載 ${SHOPS.length}社</p>
@@ -881,8 +881,8 @@ ${modelList.filter((m) => m.now.new)
       .map((p) => p.code)).size;
     return `<tr><td><a href="/shop/${s.key}/">${s.name}</a></td><td class="num">${cnt}</td><td><a href="${s.url}" rel="nofollow noopener" target="_blank">公式サイト</a></td></tr>`;
   }).join("");
-  page("motorola/index.html", "/motorola/", "機種一覧",
-    "モトローラ全機種の買取最高値・フリマ相場の一覧。",
+  page("motorola/index.html", "/motorola/", "モトローラ機種一覧｜買取最高値・中古価格・フリマ相場",
+    `モトローラ全${modelList.length}機種の買取最高値（新品・中古）とフリマ最安値の一覧。razr・edge・moto gシリーズ別に、売る前に一番高い業者を確認できます。最新の記録日${latestDataDate}。`,
     `${crumbs([[null, "TOP"], [null, "機種一覧"]])}
 <h1>モトローラ 買取価格比較・機種一覧</h1>
 ${sections}
@@ -989,6 +989,8 @@ ${trendSummary(m.jans, "used") || "<p>まだ記録がありません。</p>"}
 <h2>型番・カラー別</h2>
 ${janRows(m.jans, m)}
 ${specTable(m)}
+${["motorola-razr-60", "motorola-edge-70-fusion", "motorola-edge-60", "moto-g37j", "moto-g06"].includes(m.slug) ? `<h2>お得情報</h2>
+<p><a href="/news/mineo-motorola-razr-60/">mineoで対象モトローラ端末の購入で電子マネーギフト最大1万円分（2026年12月27日まで）</a></p>` : ""}
 <h2>他の機種と比べる</h2>
 <p><a href="/compare/?a=${m.slug}">${esc(m.name)} と他の機種を2台比較する</a></p>
 <h2>他の機種の買取比較</h2>
@@ -997,7 +999,7 @@ ${specTable(m)}
     .join(" ／ ")}</p>`;
     page(`motorola/${m.slug}/index.html`, `/motorola/${m.slug}/`,
       `${m.name} 買取価格比較`,
-      `${m.name}の買取最高値${m.now.new ? yen(m.now.new.price) : ""}を${SHOPS.length}社で比較。フリマ相場とスペックも掲載。`,
+      `${m.name}を一番高く売れる業者はどこか。買取最高値${m.now.new ? yen(m.now.new.price) : ""}${m.now.used ? `、中古${yen(m.now.used.price)}` : ""}を${SHOPS.length}社で比較。フリマ相場・価格推移・スペックも掲載。最新の記録日${latestDataDate}。`,
       body, { active: "models" });
   }
   // ---- 容量ページ ----
@@ -1194,12 +1196,32 @@ ${rankRows(byDisplay.slice(0, 20).map((m) =>
   `<td>${modelLink(m)}</td><td><b>${esc(m.specView.display)}</b></td><td class="num">${buyCell(m)}</td>`))}
 </table>`);
   }
-  page("ranking/index.html", "/ranking/", "ランキング",
-    "モトローラ端末の買取最高値・逆転・性能・バッテリー容量などのランキング。",
+  const topNew = byNew[0], topUsed = byUsed[0];
+  const faqs = [
+    ["モトローラで一番買取価格が高い機種は？",
+      topNew ? `最新の記録日${latestDataDate}では${topNew.name}が新品・未開封・未使用の買取最高値${yen(topNew.now.new.price)}（${shopName(topNew.now.new.shopKey)}）で1位です。価格は毎日記録しているため、最新の順位はこのページのランキングで確認してください。` : "最新の順位はこのページのランキングで確認してください。"],
+    ["モトローラの中古で一番高い機種は？",
+      topUsed ? `最新の記録日${latestDataDate}では${topUsed.name}が中古の買取最高値${yen(topUsed.now.used.price)}（${shopName(topUsed.now.used.shopKey)}）で1位です。実際の査定額は本体の状態や付属品の有無で下がります。` : "最新の順位はこのページの中古ランキングで確認してください。"],
+    ["買取とフリマ、どちらが高く売れますか？",
+      "機種によります。買取最高値がフリマ相場（中央値）を上回る「逆転」機種は、フリマで売るより買取店に出す方が高くなる可能性があります。このページの逆転ランキングと、各機種ページの販売価格・買取価格の比較で確認できます。"],
+    ["掲載価格はそのまま売れる金額ですか？",
+      "掲載価格は各業者が公表している上限買取価格です。実際の査定額は、本体の状態・付属品・ネットワーク利用制限などで下がります。売る前に各機種ページで業者別の上限価格を比較し、条件は業者の公式サイトで確認してください。"],
+  ];
+  const faqHtml = `<h2>よくある質問</h2>` + faqs.map(([q, a]) =>
+    `<h3>${esc(q)}</h3><p>${esc(a)}</p>`).join("\n") +
+    `<script type="application/ld+json">${JSON.stringify({
+      "@context": "https://schema.org", "@type": "FAQPage",
+      mainEntity: faqs.map(([q, a]) => ({
+        "@type": "Question", name: q,
+        acceptedAnswer: { "@type": "Answer", text: a } })),
+    }).replace(/</g, "\\u003c")}</script>`;
+  page("ranking/index.html", "/ranking/", "モトローラ買取ランキング｜一番高い機種・中古・性能",
+    `モトローラで一番買取価格が高い機種はどれか。新品・中古の買取最高値、フリマ相場より高い逆転機種、CPU性能・バッテリー容量のランキング。最新の記録日${latestDataDate}。`,
     `${crumbs([[null, "TOP"], [null, "ランキング"]])}
 <h1>モトローラ ランキング</h1>
 <p class="updated">最新の記録日：${latestDataDate}。価格は毎日記録しています。</p>
-${sections.join("\n")}`,
+${sections.join("\n")}
+${faqHtml}`,
     { active: "ranking" });
 }
 
@@ -1441,14 +1463,14 @@ ${related ? `<h2>関連する2台比較</h2><ul>${related}</ul>` : ""}`;
     "mineoのmotorola端末購入キャンペーン。2026年12月27日までにmotorola razr 60をmineoで購入すると、EJOICAセレクトギフト1万円分がもらえます。適用条件と注意事項をまとめました。",
     `${crumbs([["/", "TOP"], [null, "お得情報"]])}
 <h1>mineoでmotorola razr 60購入で電子マネーギフト1万円分（12月27日まで）</h1>
-<p class="updated">2026年12月13日</p>
+<p class="updated">2026年12月13日（2026年12月18日にmineo公式で再確認）</p>
 <p>mineoで対象のmotorola端末を購入すると、電子マネーギフト「EJOICAセレクトギフト」がもらえるキャンペーンが行われています。motorola razr 60の場合は<strong>1万円分</strong>です。申込期間は<strong>2026年12月27日（日）まで</strong>です。</p>
 <h2>特典内容</h2>
 <table><tr><th>対象端末</th><th class="num">EJOICAセレクトギフト</th></tr>
 <tr><td><a href="/motorola/motorola-razr-60/">motorola razr 60</a></td><td class="num"><b>10,000円分</b></td></tr>
-<tr><td>motorola edge 70 fusion／motorola edge 60</td><td class="num">5,000円分</td></tr>
-<tr><td>moto g37j</td><td class="num">1,500円分</td></tr>
-<tr><td>moto g06</td><td class="num">1,000円分</td></tr>
+<tr><td><a href="/motorola/motorola-edge-70-fusion/">motorola edge 70 fusion</a>／<a href="/motorola/motorola-edge-60/">motorola edge 60</a></td><td class="num">5,000円分</td></tr>
+<tr><td><a href="/motorola/moto-g37j/">moto g37j</a></td><td class="num">1,500円分</td></tr>
+<tr><td><a href="/motorola/moto-g06/">moto g06</a></td><td class="num">1,000円分</td></tr>
 </table>
 <h2>適用条件</h2>
 <p>申込期間（2026年11月26日〜12月27日）中に、対象端末をmineoで購入した方が対象です。新規申込のほか、タイプ／プラン変更、端末追加購入も含まれます。購入は、mineo通信サービスを取り扱うWebページ、店舗、または電話からの購入に限ります。</p>
@@ -1462,7 +1484,7 @@ ${related ? `<h2>関連する2台比較</h2><ul>${related}</ul>` : ""}`;
 ${priceNote}
 <p>キャンペーンの詳細と最新の条件は、mineo公式ページで確認してください。</p>
 <p><a href="https://mineo.jp/campaign/cp-20261126/" rel="nofollow noopener" target="_blank">mineo公式キャンペーンページ →</a></p>
-<p class="small">出典：mineo「motorola端末購入で電子マネーギフトプレゼントキャンペーン」（2026年12月13日確認）。申込期間・内容は予告なく変更される場合があります。</p>`);
+<p class="small">出典：mineo「motorola端末購入で電子マネーギフトプレゼントキャンペーン」（2026年12月18日再確認）。申込期間・内容は予告なく変更される場合があります。</p>`);
 }
 
 // ---------- 固定ページ ----------
